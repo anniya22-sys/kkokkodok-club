@@ -22,8 +22,10 @@ const MEETING_SHEET = '일정';
 const MEETING_HEADERS = ['등록일', '날짜', '시간', '장소', '책 제목', '지은이', '발제자', '안내'];
 const MEETING_KEYS = ['savedAt', 'date', 'time', 'place', 'book', 'author', 'presenter', 'note'];
 const STORY_SHEET = '이야기';
-const STORY_HEADERS = ['ID', '작성일', '이름', '제목', '내용', '상태'];
-const STORY_KEYS = ['id', 'createdAt', 'name', 'title', 'body', 'status'];
+const STORY_HEADERS = ['ID', '작성일', '이름', '제목', '내용', '상태', '글 비밀번호(암호화)', '수정일'];
+const STORY_KEYS = ['id', 'createdAt', 'name', 'title', 'body', 'status', 'pinHash', 'updatedAt'];
+const STORY_PIN = { min: 4, max: 20 };
+const STORY_PIN_TRIES = 5; // 글 비밀번호를 10분 동안 틀릴 수 있는 횟수
 const STORY_LIMIT = { name: 20, title: 60, body: 2000 };
 const STORY_PER_MINUTE = 5; // 1분에 올릴 수 있는 글 수 (도배 막기)
 
@@ -95,10 +97,10 @@ function doPost(e) {
   try { body = JSON.parse(e.postData.contents || '{}'); } catch (err) { return out({ ok: false, error: '요청 형식 오류' }); }
 
   // 누구나 쓸 수 있는 요청: 모임 이야기 글쓰기 (비밀번호 필요 없음)
-  if (body.action === 'addStory') {
+  if (body.action === 'addStory' || body.action === 'editStory') {
     const lock = LockService.getScriptLock();
     lock.waitLock(20000);
-    try { return out(addStory(body)); }
+    try { return out(body.action === 'addStory' ? addStory(body) : editStory(body, false)); }
     catch (err) { return out({ ok: false, error: String(err) }); }
     finally { lock.releaseLock(); }
   }
@@ -121,6 +123,7 @@ function doPost(e) {
       case 'getMeeting': return out({ ok: true, meeting: nextMeeting() });
       case 'listStories': return out({ ok: true, stories: readStories(true) });
       case 'deleteStory': return out(deleteStory(body.id));
+      case 'editStoryAdmin': return out(editStory(body, true));
       default: return out({ ok: false, error: '알 수 없는 요청' });
     }
   } catch (err) {
@@ -264,8 +267,22 @@ function storySheet() {
     sh.appendRow(STORY_HEADERS);
     sh.setFrozenRows(1);
     sh.getRange(1, 1, 1, STORY_HEADERS.length).setFontWeight('bold');
+  } else if (sh.getLastColumn() < STORY_HEADERS.length) {
+    // 예전에 만든 '이야기' 시트에 새 칸(글 비밀번호, 수정일) 제목 붙이기
+    sh.getRange(1, 1, 1, STORY_HEADERS.length).setValues([STORY_HEADERS]).setFontWeight('bold');
   }
   return sh;
+}
+
+// 글 비밀번호는 그대로 저장하지 않고, 되돌릴 수 없게 섞어서(암호화) 저장
+function hashPin(pin, salt) {
+  const bytes = Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, salt + ':' + pin, Utilities.Charset.UTF_8);
+  return salt + ':' + Utilities.base64Encode(bytes);
+}
+
+function checkPin(pin, saved) {
+  if (!saved || saved.indexOf(':') < 0) return false;
+  return hashPin(pin, saved.split(':')[0]) === saved;
 }
 
 // 시트가 수식(=, +, -, @ 로 시작)으로 읽지 않도록 글자 그대로 저장
@@ -283,6 +300,8 @@ function addStory(b) {
   if (name.length > STORY_LIMIT.name) return { ok: false, error: `이름은 ${STORY_LIMIT.name}자까지 적을 수 있어요` };
   if (title.length > STORY_LIMIT.title) return { ok: false, error: `제목은 ${STORY_LIMIT.title}자까지 적을 수 있어요` };
   if (text.length > STORY_LIMIT.body) return { ok: false, error: `내용은 ${STORY_LIMIT.body}자까지 적을 수 있어요` };
+  const pin = String(b.pin || '');
+  if (pin.length < STORY_PIN.min || pin.length > STORY_PIN.max) return { ok: false, error: `글 비밀번호는 ${STORY_PIN.min}~${STORY_PIN.max}자로 정해 주세요` };
 
   const cache = CacheService.getScriptCache();
   const count = Number(cache.get('story-count') || 0);
@@ -291,8 +310,45 @@ function addStory(b) {
 
   const sh = storySheet();
   const id = 'S' + Utilities.formatDate(new Date(), 'Asia/Seoul', 'yyMMddHHmmss') + '-' + Math.floor(Math.random() * 900 + 100);
-  sh.appendRow([id, today(), plainText(name), plainText(title), plainText(text), '공개']);
+  sh.appendRow([id, today(), plainText(name), plainText(title), plainText(text), '공개', hashPin(pin, Utilities.getUuid()), '']);
   return { ok: true, id: id };
+}
+
+// 글 고치기: 글쓴이는 글 비밀번호로, 운영자는 관리 비밀번호로 (asAdmin)
+function editStory(b, asAdmin) {
+  const title = String(b.title || '').trim();
+  const text = String(b.body || '').trim();
+  if (!title || !text) return { ok: false, error: '제목과 내용을 모두 적어 주세요' };
+  if (title.length > STORY_LIMIT.title) return { ok: false, error: `제목은 ${STORY_LIMIT.title}자까지 적을 수 있어요` };
+  if (text.length > STORY_LIMIT.body) return { ok: false, error: `내용은 ${STORY_LIMIT.body}자까지 적을 수 있어요` };
+
+  const sh = storySheet();
+  const last = sh.getLastRow();
+  if (last < 2) return { ok: false, error: '해당 글이 없습니다' };
+  const rows = sh.getRange(2, 1, last - 1, STORY_KEYS.length).getValues();
+  const col = (k) => STORY_KEYS.indexOf(k);
+  for (let i = 0; i < rows.length; i++) {
+    if (String(rows[i][col('id')]) !== String(b.id)) continue;
+    if (rows[i][col('status')] !== '공개') return { ok: false, error: '지워진 글은 고칠 수 없어요' };
+    if (!asAdmin) {
+      const cache = CacheService.getScriptCache();
+      const key = 'pin-fail-' + b.id;
+      const fails = Number(cache.get(key) || 0);
+      if (fails >= STORY_PIN_TRIES) return { ok: false, error: '글 비밀번호를 여러 번 틀렸어요. 10분 뒤에 다시 해 주세요' };
+      if (!rows[i][col('pinHash')]) return { ok: false, error: '이 글은 글 비밀번호가 없어서 운영자만 고칠 수 있어요' };
+      if (!checkPin(String(b.pin || ''), String(rows[i][col('pinHash')]))) {
+        cache.put(key, String(fails + 1), 600);
+        return { ok: false, error: '글 비밀번호가 맞지 않아요' };
+      }
+      cache.remove(key);
+    }
+    const r = i + 2;
+    sh.getRange(r, col('title') + 1).setValue(plainText(title));
+    sh.getRange(r, col('body') + 1).setValue(plainText(text));
+    sh.getRange(r, col('updatedAt') + 1).setValue(today());
+    return { ok: true };
+  }
+  return { ok: false, error: '해당 글이 없습니다' };
 }
 
 function readStories(includeDeleted) {
@@ -300,7 +356,13 @@ function readStories(includeDeleted) {
   const last = sh.getLastRow();
   if (last < 2) return [];
   return sh.getRange(2, 1, last - 1, STORY_KEYS.length).getDisplayValues()
-    .map(r => { const o = {}; STORY_KEYS.forEach((k, i) => (o[k] = r[i])); return o; })
+    .map(r => {
+      const o = {};
+      STORY_KEYS.forEach((k, i) => (o[k] = r[i]));
+      o.hasPin = !!o.pinHash;
+      delete o.pinHash; // 암호화된 글 비밀번호도 밖으로 보내지 않음
+      return o;
+    })
     .filter(o => includeDeleted || o.status === '공개')
     .reverse()
     .slice(0, includeDeleted ? 500 : 50);

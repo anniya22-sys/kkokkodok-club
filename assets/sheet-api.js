@@ -29,6 +29,15 @@ const SheetAPI = {
     });
     return r.json();
   },
+  // 글쓴이가 글 비밀번호로 고치기 (관리 비밀번호는 보내지 않음)
+  async editStory(story) {
+    const r = await fetch(this.url(), {
+      method: "POST",
+      headers: { "Content-Type": "text/plain;charset=utf-8" },
+      body: JSON.stringify(Object.assign({ action: "editStory" }, story))
+    });
+    return r.json();
+  },
   async meeting() {
     const r = await fetch(this.url() + "?action=meeting");
     return r.json();

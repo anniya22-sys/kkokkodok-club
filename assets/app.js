@@ -89,8 +89,16 @@ async function renderBoard() {
       : `<li class="story"><details>
           <summary><span class="badge badge-warm">모임 이야기</span><strong>${esc(it.s.title)}</strong><div class="meta">${esc(it.s.name)} · ${esc(it.s.createdAt)}</div></summary>
           <p class="story-body">${esc(it.s.body)}</p>
+          ${it.s.updatedAt ? `<div class="meta">수정됨 · ${esc(it.s.updatedAt)}</div>` : ""}
+          ${LIVE && it.s.hasPin ? `<div class="actions"><button class="btn small ghost" type="button" data-edit="${esc(it.s.id)}">수정</button></div>` : ""}
         </details></li>`).join("")
     : `<li class="empty">아직 글이 없어요. 첫 번째 모임 이야기를 남겨 주세요!</li>`;
+
+  // [수정] 버튼: 그 글 안에 고치기 양식 열기
+  const byId = Object.fromEntries(stories.map((s) => [String(s.id), s]));
+  document.querySelectorAll("#posts [data-edit]").forEach((btn) =>
+    btn.addEventListener("click", () => openStoryEdit(btn, byId[btn.dataset.edit]))
+  );
 
   // 최신 글 3개만 먼저 보여 주고, 더 있으면 [전체 보기] 버튼
   const more = $("#posts-more");
@@ -109,6 +117,45 @@ async function renderBoard() {
   };
 }
 const BOARD_PREVIEW = 3; // 처음에 보여 줄 글 수
+
+// 글쓴이가 글 비밀번호를 넣고 자기 글 고치기
+function openStoryEdit(btn, s) {
+  if (!s) return;
+  const box = btn.closest(".actions");
+  if (box.nextElementSibling && box.nextElementSibling.classList.contains("story-edit")) return; // 이미 열림
+  const f = document.createElement("form");
+  f.className = "inquiry-form story-edit";
+  f.innerHTML = `
+    <label>제목</label><input type="text" name="title" maxlength="60" required>
+    <label>내용</label><textarea name="body" rows="6" maxlength="2000" required></textarea>
+    <label>글 비밀번호</label><input type="password" name="pin" maxlength="20" autocomplete="current-password" required>
+    <div class="actions"><button class="btn small" type="submit">고친 내용 저장</button><button class="btn small ghost" type="button" data-cancel>취소</button></div>
+    <p class="form-done hidden" role="status"></p>`;
+  const fld = (n) => f.querySelector(`[name="${n}"]`);
+  fld("title").value = s.title;
+  fld("body").value = s.body;
+  box.after(f);
+  box.classList.add("hidden");
+  const msg = f.querySelector("[role=status]");
+  f.querySelector("[data-cancel]").addEventListener("click", () => { f.remove(); box.classList.remove("hidden"); });
+  f.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const save = f.querySelector("[type=submit]");
+    save.disabled = true; save.textContent = "저장하는 중…";
+    try {
+      const r = await SheetAPI.editStory({ id: s.id, pin: fld("pin").value, title: fld("title").value.trim(), body: fld("body").value.trim() });
+      if (!r.ok) { msg.textContent = r.error || "저장하지 못했어요."; msg.classList.remove("hidden"); return; }
+      msg.textContent = "고친 내용을 저장했어요.";
+      msg.classList.remove("hidden");
+      setTimeout(renderBoard, 900);
+    } catch (err) {
+      msg.textContent = "저장하지 못했어요. 인터넷 연결을 확인하고 다시 눌러 주세요.";
+      msg.classList.remove("hidden");
+    } finally {
+      save.disabled = false; save.textContent = "고친 내용 저장";
+    }
+  });
+}
 
 function initStoryForm() {
   const form = $("#story-form"), open = $("#story-open");
@@ -131,6 +178,7 @@ function initStoryForm() {
         name: $("#story-name").value.trim(),
         title: $("#story-title").value.trim(),
         body: $("#story-body").value.trim(),
+        pin: $("#story-pin").value,
         website: $("#story-website").value
       });
       if (!r.ok) { msg.textContent = r.error || "올리지 못했어요. 잠시 뒤 다시 눌러 주세요."; msg.classList.remove("hidden"); return; }
@@ -260,16 +308,43 @@ async function loadAdminStories() {
     const r = await SheetAPI.call("listStories");
     if (!r.ok) { box.innerHTML = `<p class="empty">불러오지 못했습니다: ${esc(r.error)}</p>`; return; }
     const list = r.stories || [];
+    ADMIN_STORIES = Object.fromEntries(list.map((s) => [String(s.id), s]));
     box.innerHTML = list.length
-      ? list.map((s) => `<div class="card" style="margin-bottom:12px">
+      ? list.map((s) => `<div class="card" style="margin-bottom:12px" id="as-${esc(s.id)}">
           <span class="badge">${esc(s.status)}</span>
           <h3 style="margin-top:8px">${esc(s.title)}</h3>
-          <div class="meta" style="color:var(--muted);font-size:14px">${esc(s.name)} · ${esc(s.createdAt)}</div>
+          <div class="meta" style="color:var(--muted);font-size:14px">${esc(s.name)} · ${esc(s.createdAt)}${s.updatedAt ? ` · 수정 ${esc(s.updatedAt)}` : ""}</div>
           <div class="draft">${esc(s.body)}</div>
-          ${s.status === "공개" ? `<div class="actions"><button class="btn small ghost" onclick="deleteStory('${esc(s.id)}')">삭제</button></div>` : ""}
+          ${s.status === "공개" ? `<div class="actions"><button class="btn small" onclick="adminEditStory('${esc(s.id)}')">수정</button><button class="btn small ghost" onclick="deleteStory('${esc(s.id)}')">삭제</button></div>` : ""}
         </div>`).join("")
       : `<p class="empty">아직 올라온 모임 이야기가 없습니다.</p>`;
   } catch (e) { box.innerHTML = `<p class="empty">불러오지 못했습니다. 잠시 뒤 다시 열어 주세요.</p>`; }
+}
+
+let ADMIN_STORIES = {};
+
+// 관리 페이지에서 글 고치기 (관리 비밀번호로 확인하므로 글 비밀번호 필요 없음)
+function adminEditStory(id) {
+  const s = ADMIN_STORIES[id], card = document.getElementById("as-" + id);
+  if (!s || !card || card.querySelector(".story-edit")) return;
+  const f = document.createElement("form");
+  f.className = "inquiry-form story-edit";
+  f.innerHTML = `
+    <label>제목</label><input type="text" name="title" maxlength="60" required>
+    <label>내용</label><textarea name="body" rows="8" maxlength="2000" required></textarea>
+    <div class="actions"><button class="btn small" type="submit">고친 내용 저장</button><button class="btn small ghost" type="button" data-cancel>취소</button></div>`;
+  const fld = (n) => f.querySelector(`[name="${n}"]`);
+  fld("title").value = s.title;
+  fld("body").value = s.body;
+  card.appendChild(f);
+  f.querySelector("[data-cancel]").addEventListener("click", () => f.remove());
+  f.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const r = await SheetAPI.call("editStoryAdmin", { id, title: fld("title").value.trim(), body: fld("body").value.trim() });
+    if (!r.ok) { notice("저장하지 못했습니다: " + r.error); return; }
+    notice("고친 내용을 저장했습니다. 공개 페이지에도 바로 반영돼요.");
+    loadAdminStories();
+  });
 }
 
 async function deleteStory(id) {

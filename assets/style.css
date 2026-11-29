@@ -147,6 +147,8 @@ a.card-link:focus-visible { outline: 3px solid var(--accent); outline-offset: 3p
 .post-list .story summary strong { color: var(--accent); }
 .post-list .story summary::after { content: "펼쳐 보기 ▾"; display: block; margin-top: 4px; font-size: 13px; color: var(--muted); }
 .post-list .story details[open] summary::after { content: "접기 ▴"; }
+.story-edit { max-width: none; margin-top: 12px; padding-top: 12px; border-top: 1px dashed var(--line); }
+.label-note { font-weight: 400; color: var(--muted); font-size: 13px; }
 .board-more { text-align: center; }
 .board-more .btn { border-radius: 999px; padding: 10px 24px; background: var(--surface); }
 .story-body { white-space: pre-wrap; margin: 12px 0 0; padding-top: 12px; border-top: 1px dashed var(--line); color: var(--text); }
