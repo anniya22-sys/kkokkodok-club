@@ -17,6 +17,7 @@ async function renderPublic() {
     .join("");
 
   renderMeeting();
+  renderFirstVisit();
 
   // 3주차 기능 유지: 책 추천(화면에만 추가, 새로고침하면 사라짐)
   renderBooks();
@@ -57,6 +58,25 @@ const SVC_ICONS = [
   '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h4"/></svg>',
   '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="15" rx="2"/><circle cx="9" cy="10" r="1.6"/><path d="M21 16l-5-5-9 9"/></svg>'
 ];
+
+// ---------- 처음 오시는 선생님께 ----------
+function renderFirstVisit() {
+  const box = $("#first-visit-box");
+  if (!box || typeof FIRST_VISIT === "undefined") return;
+  const f = FIRST_VISIT;
+  box.innerHTML = `
+    <div class="fv-guide">
+      <img src="assets/avatar.jpg" alt="" width="56" height="56">
+      <p>${esc(f.intro)}</p>
+    </div>
+    <ol class="fv-steps">
+      ${f.steps.map((s, i) => `<li><span class="fv-num" aria-hidden="true">${i + 1}</span><h3>${esc(s.title)}</h3><p>${esc(s.desc)}</p></li>`).join("")}
+    </ol>
+    <div class="fv-more">
+      ${f.link ? `<a href="${esc(f.link.url)}">📖 ${esc(f.link.text)} <span aria-hidden="true">→</span></a>` : ""}
+      <a class="btn" href="${esc(BRAND.contactUrl)}">궁금한 점 물어보기</a>
+    </div>`;
+}
 
 // ---------- 다음 모임 일정 ----------
 function dday(d) {
