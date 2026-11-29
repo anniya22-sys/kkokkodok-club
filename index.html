@@ -12,12 +12,18 @@
   <header class="topbar">
     <div class="wrap">
       <a class="logo" id="brand-name" href="./">브랜드</a>
+      <nav class="menu" aria-label="페이지 메뉴">
+        <a href="#next-meeting">다음 모임</a>
+        <a href="#service-section">핵심 서비스</a>
+        <a href="#books">책 추천</a>
+        <a href="#post-section">콘텐츠</a>
+      </nav>
       <a class="btn small" id="contact-top" href="#">문의하기</a>
     </div>
   </header>
 
   <main class="wrap">
-    <section class="hero">
+    <section class="hero" id="about">
       <div class="hero-text">
         <div class="label">소개</div>
         <h1 id="brand-definition">브랜드 한 문장 정의</h1>
@@ -31,7 +37,7 @@
       <div class="card meeting-card" id="meeting"><p class="empty">다음 모임 일정을 불러오는 중이에요…</p></div>
     </section>
 
-    <section class="section">
+    <section class="section" id="service-section">
       <h2>핵심 서비스</h2>
       <div class="grid" id="services"></div>
     </section>
@@ -53,7 +59,7 @@
       </form>
     </section>
 
-    <section class="section">
+    <section class="section" id="post-section">
       <h2>콘텐츠</h2>
       <ul class="post-list" id="posts"></ul>
     </section>
@@ -75,6 +81,22 @@
   <footer>
     <div class="wrap"><span id="footer-text"></span> · <a class="admin-link" href="admin.html" rel="nofollow">관리</a></div>
   </footer>
+
+  <!-- 오른쪽 아래 떠 있는 안내원 (누르면 메뉴가 열림) -->
+  <div class="guide" id="guide">
+    <div class="guide-pop hidden" id="guide-pop" role="dialog" aria-label="꼬꼬독 안내">
+      <button class="guide-close" id="guide-close" type="button" aria-label="안내 닫기">×</button>
+      <p class="guide-hello">안녕하세요! 어디로 안내해 드릴까요?</p>
+      <nav class="guide-menu" aria-label="안내 메뉴">
+        <a href="#about">📖 모임 소개</a>
+        <a href="#next-meeting">📅 다음 모임</a>
+        <a href="#inquiry">✉️ 문의하기</a>
+      </nav>
+    </div>
+    <button class="guide-avatar" id="guide-toggle" type="button" aria-expanded="false" aria-controls="guide-pop" aria-label="안내 메뉴 열기">
+      <img src="assets/avatar.jpg" alt="" width="72" height="72">
+    </button>
+  </div>
 
   <script src="assets/config.js"></script>
   <script src="assets/data.js"></script>

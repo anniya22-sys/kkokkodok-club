@@ -275,5 +275,24 @@ function initAdmin() {
   );
 }
 
-if (document.body.dataset.page === "public") renderPublic();
+// ---------- 오른쪽 아래 안내원 ----------
+function initGuide() {
+  const guide = $("#guide"), pop = $("#guide-pop"), toggle = $("#guide-toggle");
+  if (!guide || !pop || !toggle) return;
+  const setOpen = (open) => {
+    pop.classList.toggle("hidden", !open);
+    guide.classList.toggle("open", open);
+    toggle.setAttribute("aria-expanded", String(open));
+    toggle.setAttribute("aria-label", open ? "안내 메뉴 닫기" : "안내 메뉴 열기");
+  };
+  toggle.addEventListener("click", () => setOpen(pop.classList.contains("hidden")));
+  $("#guide-close").addEventListener("click", () => { setOpen(false); toggle.focus(); });
+  // 메뉴를 누르면 해당 부분으로 부드럽게 이동하고 말풍선은 닫기
+  pop.querySelectorAll(".guide-menu a").forEach((a) => a.addEventListener("click", () => setOpen(false)));
+  // 바깥을 누르거나 Esc 키를 누르면 닫기
+  document.addEventListener("click", (e) => { if (!guide.contains(e.target)) setOpen(false); });
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !pop.classList.contains("hidden")) { setOpen(false); toggle.focus(); } });
+}
+
+if (document.body.dataset.page === "public") { renderPublic(); initGuide(); }
 if (document.body.dataset.page === "admin") initAdmin();
