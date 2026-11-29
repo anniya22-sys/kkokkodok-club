@@ -6,7 +6,7 @@ let ITEMS = typeof CONTENTS !== "undefined" ? CONTENTS : [];
 
 // ---------- 공개 페이지 ----------
 async function renderPublic() {
-  document.title = `${BRAND.name} | 콘텐츠 허브`;
+  document.title = BRAND.name;
   $("#brand-name").textContent = BRAND.name;
   $("#brand-definition").textContent = BRAND.definition;
   $("#brand-audience").textContent = BRAND.audience;
