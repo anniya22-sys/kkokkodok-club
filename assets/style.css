@@ -67,8 +67,9 @@ main section[id] { scroll-margin-top: 76px; }
   .hero { flex-direction: column-reverse; align-items: flex-start; gap: 12px; padding: 28px 22px; margin-top: 16px; border-radius: 20px; }
   .hero-img { width: 120px; }
 }
-.hero-avatar { width: 220px; border-radius: 50%; border: 6px solid #fff; box-shadow: 0 14px 30px rgba(164, 80, 28, .18); filter: none; }
-@media (max-width: 600px) { .hero-avatar { width: 140px; } }
+/* 소개 그림: 가로로 긴 그림이라 둥근 네모로 */
+.hero-photo { width: 360px; max-width: 45%; aspect-ratio: 3 / 2; object-fit: cover; border-radius: 24px; border: 6px solid #fff; box-shadow: 0 14px 30px rgba(164, 80, 28, .18); filter: none; }
+@media (max-width: 600px) { .hero-photo { width: 100%; max-width: 100%; } }
 .hero .label { display: flex; align-items: center; gap: 8px; color: var(--accent); font-weight: 700; font-size: 13px; letter-spacing: .08em; }
 .hero .label::before { content: ""; width: 24px; height: 2px; background: var(--accent); border-radius: 2px; }
 .hero h1 { font-size: clamp(26px, 5vw, 38px); line-height: 1.35; margin: 8px 0 12px; color: #12403f; letter-spacing: -0.02em; }
