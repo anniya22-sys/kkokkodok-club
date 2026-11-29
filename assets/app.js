@@ -8,7 +8,7 @@ let ITEMS = typeof CONTENTS !== "undefined" ? CONTENTS : [];
 async function renderPublic() {
   document.title = BRAND.name;
   $("#brand-name").textContent = BRAND.name;
-  $("#brand-definition").textContent = BRAND.definition;
+  typeHangul($("#brand-definition"), BRAND.definition);
   $("#brand-audience").textContent = BRAND.audience;
   ["#contact-top", "#contact-hero"].forEach((id) => { const el = $(id); if (el) el.href = BRAND.contactUrl; });
   $("#footer-text").textContent = `© ${new Date().getFullYear()} ${BRAND.name}`;
@@ -40,16 +40,90 @@ async function renderPublic() {
     $("#inquiry-done").classList.remove("hidden");
   });
 
+  initStoryForm();
+  await renderBoard();
+}
+
+// ---------- 소개 제목: 한 글자씩 타자 치듯 나타나기 ----------
+// 예) 꼬 → 꼬꼬 → 꼬꼬독 → 꼬꼬독은 …
+function typeHangul(el, text, speed = 110) {
+  if (!el) return;
+  // 화면 읽기 프로그램·검색엔진에는 문장 전체를 그대로, 눈에는 타자 효과로
+  el.innerHTML = `<span class="sr-only">${esc(text)}</span><span class="type-ghost" aria-hidden="true">${esc(text)}</span><span class="type-live" aria-hidden="true"></span>`;
+  const live = el.querySelector(".type-live");
+  const chars = Array.from(text);
+  let i = 0;
+  const tick = () => {
+    if (i >= chars.length) { live.classList.add("type-done"); return; }
+    i++;
+    live.textContent = chars.slice(0, i).join("");
+    // 띄어쓰기·마침표 뒤에서는 잠깐 쉬었다가
+    setTimeout(tick, /[\s.,!?]/.test(chars[i - 1]) ? speed * 2.5 : speed);
+  };
+  setTimeout(tick, 400);
+}
+
+// ---------- 모임 이야기와 읽을거리 게시판 ----------
+// 발행한 글(읽을거리)과 회원이 쓴 글(모임 이야기)을 날짜순으로 함께 보여 줌
+async function renderBoard() {
   let posts = ITEMS.filter((c) => c.status === "발행 완료").map((c) => ({ topic: c.topic, url: c.postUrl, publishedAt: c.publishedAt }));
+  let stories = [];
   if (LIVE) {
-    try {
-      const r = await SheetAPI.publicPosts();
-      if (r.ok) posts = r.posts;
-    } catch (e) { /* 연결 실패 시 예시 유지 */ }
+    const [p, s] = await Promise.allSettled([SheetAPI.publicPosts(), SheetAPI.stories()]);
+    if (p.status === "fulfilled" && p.value.ok) posts = p.value.posts;
+    if (s.status === "fulfilled" && s.value.ok) stories = s.value.stories || [];
   }
-  $("#posts").innerHTML = posts.length
-    ? posts.map((p) => `<li><a href="${esc(p.url)}">${esc(p.topic)}</a><div class="meta">${esc(p.publishedAt)}</div></li>`).join("")
-    : `<li class="empty">발행된 콘텐츠가 곧 올라옵니다.</li>`;
+  const items = [
+    ...posts.map((p) => ({ type: "post", date: String(p.publishedAt || ""), p })),
+    ...stories.map((s) => ({ type: "story", date: String(s.createdAt || ""), s }))
+  ].sort((a, b) => b.date.localeCompare(a.date));
+
+  $("#posts").innerHTML = items.length
+    ? items.map((it) => it.type === "post"
+      ? `<li><span class="badge">읽을거리</span><a href="${esc(it.p.url)}">${esc(it.p.topic)}</a><div class="meta">${esc(it.p.publishedAt)}</div></li>`
+      : `<li class="story"><details>
+          <summary><span class="badge badge-warm">모임 이야기</span><strong>${esc(it.s.title)}</strong><div class="meta">${esc(it.s.name)} · ${esc(it.s.createdAt)}</div></summary>
+          <p class="story-body">${esc(it.s.body)}</p>
+        </details></li>`).join("")
+    : `<li class="empty">아직 글이 없어요. 첫 번째 모임 이야기를 남겨 주세요!</li>`;
+}
+
+function initStoryForm() {
+  const form = $("#story-form"), open = $("#story-open");
+  if (!form || !open) return;
+  if (!LIVE) { open.classList.add("hidden"); return; } // 시트에 연결되어 있을 때만 글쓰기
+  const msg = $("#story-msg");
+  const show = (on) => {
+    form.classList.toggle("hidden", !on);
+    open.setAttribute("aria-expanded", String(on));
+    if (on) { msg.classList.add("hidden"); $("#story-name").focus(); }
+  };
+  open.addEventListener("click", () => show(form.classList.contains("hidden")));
+  $("#story-cancel").addEventListener("click", () => show(false));
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const btn = $("#story-submit");
+    btn.disabled = true; btn.textContent = "올리는 중…";
+    try {
+      const r = await SheetAPI.addStory({
+        name: $("#story-name").value.trim(),
+        title: $("#story-title").value.trim(),
+        body: $("#story-body").value.trim(),
+        website: $("#story-website").value
+      });
+      if (!r.ok) { msg.textContent = r.error || "올리지 못했어요. 잠시 뒤 다시 눌러 주세요."; msg.classList.remove("hidden"); return; }
+      form.reset();
+      msg.textContent = "글을 올렸어요. 고맙습니다!";
+      msg.classList.remove("hidden");
+      await renderBoard();
+      setTimeout(() => show(false), 1500);
+    } catch (err) {
+      msg.textContent = "올리지 못했어요. 인터넷 연결을 확인하고 다시 눌러 주세요.";
+      msg.classList.remove("hidden");
+    } finally {
+      btn.disabled = false; btn.textContent = "올리기";
+    }
+  });
 }
 
 // 핵심 서비스 아이콘 (책 · 자료 · 사진)
@@ -153,6 +227,35 @@ async function saveMeeting(e) {
     if (!r.ok) { notice("저장하지 못했습니다: " + r.error); return; }
     notice("다음 모임을 저장했습니다. 첫 화면에서 확인해 보세요.");
   } catch (err) { notice("저장하지 못했습니다. 잠시 뒤 다시 눌러 주세요."); }
+}
+
+// 관리 페이지: 모임 이야기 목록과 삭제
+async function loadAdminStories() {
+  const box = $("#tab-stories");
+  if (!box || !LIVE) return;
+  box.innerHTML = `<p class="empty">불러오는 중…</p>`;
+  try {
+    const r = await SheetAPI.call("listStories");
+    if (!r.ok) { box.innerHTML = `<p class="empty">불러오지 못했습니다: ${esc(r.error)}</p>`; return; }
+    const list = r.stories || [];
+    box.innerHTML = list.length
+      ? list.map((s) => `<div class="card" style="margin-bottom:12px">
+          <span class="badge">${esc(s.status)}</span>
+          <h3 style="margin-top:8px">${esc(s.title)}</h3>
+          <div class="meta" style="color:var(--muted);font-size:14px">${esc(s.name)} · ${esc(s.createdAt)}</div>
+          <div class="draft">${esc(s.body)}</div>
+          ${s.status === "공개" ? `<div class="actions"><button class="btn small ghost" onclick="deleteStory('${esc(s.id)}')">삭제</button></div>` : ""}
+        </div>`).join("")
+      : `<p class="empty">아직 올라온 모임 이야기가 없습니다.</p>`;
+  } catch (e) { box.innerHTML = `<p class="empty">불러오지 못했습니다. 잠시 뒤 다시 열어 주세요.</p>`; }
+}
+
+async function deleteStory(id) {
+  if (!confirm("이 글을 게시판에서 지울까요? 시트에는 '삭제'로 남아요.")) return;
+  const r = await SheetAPI.call("deleteStory", { id });
+  if (!r.ok) { notice("지우지 못했습니다: " + r.error); return; }
+  notice("글을 지웠습니다. 공개 페이지에서 더 이상 보이지 않아요.");
+  loadAdminStories();
 }
 
 function renderBooks() {
@@ -293,6 +396,7 @@ async function enterAdmin() {
     if (!r.ok) return alert(r.error || "비밀번호가 맞지 않습니다.");
     await loadItems();
     loadMeetingForm();
+    loadAdminStories();
   }
   $("#gate").classList.add("hidden");
   $("#console").classList.remove("hidden");
@@ -304,7 +408,7 @@ function initAdmin() {
   $("#enter").addEventListener("click", enterAdmin);
   $("#code").addEventListener("keydown", (e) => { if (e.key === "Enter") enterAdmin(); });
   const refresh = $("#refresh");
-  if (refresh) refresh.addEventListener("click", async () => { await loadItems(); renderAdmin(); notice("새로 불러왔습니다."); });
+  if (refresh) refresh.addEventListener("click", async () => { await loadItems(); renderAdmin(); loadAdminStories(); notice("새로 불러왔습니다."); });
   const meetingForm = $("#meeting-form");
   if (meetingForm) meetingForm.addEventListener("submit", saveMeeting);
   const sheetUrl = window.APP_CONFIG && window.APP_CONFIG.SHEET_URL;
@@ -313,7 +417,7 @@ function initAdmin() {
   document.querySelectorAll(".tab").forEach((btn) =>
     btn.addEventListener("click", () => {
       document.querySelectorAll(".tab").forEach((b) => b.classList.toggle("active", b === btn));
-      ["proposals", "drafts", "threads", "records", "meeting"].forEach((t) =>
+      ["proposals", "drafts", "threads", "records", "meeting", "stories"].forEach((t) =>
         $(`#tab-${t}`).classList.toggle("hidden", t !== btn.dataset.tab)
       );
     })

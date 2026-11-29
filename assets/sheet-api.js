@@ -16,6 +16,19 @@ const SheetAPI = {
     const r = await fetch(this.url() + "?action=public");
     return r.json();
   },
+  async stories() {
+    const r = await fetch(this.url() + "?action=stories");
+    return r.json();
+  },
+  // 누구나 쓰는 글이라 비밀번호를 보내지 않음
+  async addStory(story) {
+    const r = await fetch(this.url(), {
+      method: "POST",
+      headers: { "Content-Type": "text/plain;charset=utf-8" },
+      body: JSON.stringify(Object.assign({ action: "addStory" }, story))
+    });
+    return r.json();
+  },
   async meeting() {
     const r = await fetch(this.url() + "?action=meeting");
     return r.json();

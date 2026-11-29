@@ -2,6 +2,7 @@
  * 콘텐츠 비서 — 기록 저장용 Apps Script (4주차)
  * 구글 시트에 붙어서 동작합니다. 수정하지 않고 그대로 사용하세요.
  * (꼬꼬독 추가: '일정' 시트 — 관리 페이지에서 다음 모임 등록, 첫 화면에 표시)
+ * (꼬꼬독 추가: '이야기' 시트 — 공개 페이지에서 누구나 글쓰기, 관리 페이지에서 삭제)
  *
  * 시트 메뉴 '콘텐츠 비서'
  *   ① 처음 설정          : '콘텐츠' 시트 만들기 + 관리 비밀번호 정하기
@@ -20,6 +21,11 @@ const LINK_MARK = '[원문 링크]';
 const MEETING_SHEET = '일정';
 const MEETING_HEADERS = ['등록일', '날짜', '시간', '장소', '책 제목', '지은이', '발제자', '안내'];
 const MEETING_KEYS = ['savedAt', 'date', 'time', 'place', 'book', 'author', 'presenter', 'note'];
+const STORY_SHEET = '이야기';
+const STORY_HEADERS = ['ID', '작성일', '이름', '제목', '내용', '상태'];
+const STORY_KEYS = ['id', 'createdAt', 'name', 'title', 'body', 'status'];
+const STORY_LIMIT = { name: 20, title: 60, body: 2000 };
+const STORY_PER_MINUTE = 5; // 1분에 올릴 수 있는 글 수 (도배 막기)
 
 /* ---------- 시트 메뉴 ---------- */
 function onOpen() {
@@ -77,6 +83,7 @@ function doGet(e) {
       return out({ ok: true, posts: posts });
     }
     if (action === 'meeting') return out({ ok: true, meeting: nextMeeting() });
+    if (action === 'stories') return out({ ok: true, stories: readStories(false) });
     return out({ ok: false, error: '알 수 없는 요청' });
   } catch (err) {
     return out({ ok: false, error: String(err) });
@@ -86,6 +93,16 @@ function doGet(e) {
 function doPost(e) {
   let body = {};
   try { body = JSON.parse(e.postData.contents || '{}'); } catch (err) { return out({ ok: false, error: '요청 형식 오류' }); }
+
+  // 누구나 쓸 수 있는 요청: 모임 이야기 글쓰기 (비밀번호 필요 없음)
+  if (body.action === 'addStory') {
+    const lock = LockService.getScriptLock();
+    lock.waitLock(20000);
+    try { return out(addStory(body)); }
+    catch (err) { return out({ ok: false, error: String(err) }); }
+    finally { lock.releaseLock(); }
+  }
+
   const saved = PropertiesService.getScriptProperties().getProperty('ADMIN_CODE');
   if (!saved || body.code !== saved) return out({ ok: false, error: '비밀번호가 맞지 않습니다' });
 
@@ -102,6 +119,8 @@ function doPost(e) {
       case 'geminiThreads': return out(geminiThreads(body.id));
       case 'saveMeeting': return out(saveMeeting(body.meeting || {}));
       case 'getMeeting': return out({ ok: true, meeting: nextMeeting() });
+      case 'listStories': return out({ ok: true, stories: readStories(true) });
+      case 'deleteStory': return out(deleteStory(body.id));
       default: return out({ ok: false, error: '알 수 없는 요청' });
     }
   } catch (err) {
@@ -232,6 +251,70 @@ function nextMeeting() {
   });
   if (best) delete best.savedAt;
   return best;
+}
+
+/* ---------- 모임 이야기 게시판 ---------- */
+function storySheet() {
+  const id = PropertiesService.getScriptProperties().getProperty('SHEET_ID');
+  if (!id) throw new Error('시트 메뉴에서 [① 처음 설정]을 먼저 실행하세요');
+  const ss = SpreadsheetApp.openById(id);
+  let sh = ss.getSheetByName(STORY_SHEET);
+  if (!sh) {
+    sh = ss.insertSheet(STORY_SHEET);
+    sh.appendRow(STORY_HEADERS);
+    sh.setFrozenRows(1);
+    sh.getRange(1, 1, 1, STORY_HEADERS.length).setFontWeight('bold');
+  }
+  return sh;
+}
+
+// 시트가 수식(=, +, -, @ 로 시작)으로 읽지 않도록 글자 그대로 저장
+function plainText(v) {
+  const s = String(v || '').replace(/\r\n/g, '\n').trim();
+  return /^[=+\-@]/.test(s) ? "'" + s : s;
+}
+
+function addStory(b) {
+  if (b.website) return { ok: true }; // 사람 눈에 안 보이는 칸을 채운 건 스팸 로봇이라 조용히 무시
+  const name = String(b.name || '').trim();
+  const title = String(b.title || '').trim();
+  const text = String(b.body || '').trim();
+  if (!name || !title || !text) return { ok: false, error: '이름, 제목, 내용을 모두 적어 주세요' };
+  if (name.length > STORY_LIMIT.name) return { ok: false, error: `이름은 ${STORY_LIMIT.name}자까지 적을 수 있어요` };
+  if (title.length > STORY_LIMIT.title) return { ok: false, error: `제목은 ${STORY_LIMIT.title}자까지 적을 수 있어요` };
+  if (text.length > STORY_LIMIT.body) return { ok: false, error: `내용은 ${STORY_LIMIT.body}자까지 적을 수 있어요` };
+
+  const cache = CacheService.getScriptCache();
+  const count = Number(cache.get('story-count') || 0);
+  if (count >= STORY_PER_MINUTE) return { ok: false, error: '글이 한꺼번에 많이 올라오고 있어요. 1분 뒤에 다시 올려 주세요' };
+  cache.put('story-count', String(count + 1), 60);
+
+  const sh = storySheet();
+  const id = 'S' + Utilities.formatDate(new Date(), 'Asia/Seoul', 'yyMMddHHmmss') + '-' + Math.floor(Math.random() * 900 + 100);
+  sh.appendRow([id, today(), plainText(name), plainText(title), plainText(text), '공개']);
+  return { ok: true, id: id };
+}
+
+function readStories(includeDeleted) {
+  const sh = storySheet();
+  const last = sh.getLastRow();
+  if (last < 2) return [];
+  return sh.getRange(2, 1, last - 1, STORY_KEYS.length).getDisplayValues()
+    .map(r => { const o = {}; STORY_KEYS.forEach((k, i) => (o[k] = r[i])); return o; })
+    .filter(o => includeDeleted || o.status === '공개')
+    .reverse()
+    .slice(0, includeDeleted ? 500 : 50);
+}
+
+function deleteStory(id) {
+  const sh = storySheet();
+  const last = sh.getLastRow();
+  if (last < 2) return { ok: false, error: '해당 글이 없습니다' };
+  const ids = sh.getRange(2, 1, last - 1, 1).getDisplayValues();
+  for (let i = 0; i < ids.length; i++) {
+    if (ids[i][0] === id) { sh.getRange(i + 2, STORY_KEYS.indexOf('status') + 1).setValue('삭제'); return { ok: true }; }
+  }
+  return { ok: false, error: '해당 글이 없습니다' };
 }
 
 /* ---------- 도구 ---------- */

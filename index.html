@@ -59,7 +59,25 @@
     </section>
 
     <section class="section" id="post-section">
-      <div class="kicker">읽을거리</div><h2>모임 이야기와 읽을거리</h2>
+      <div class="section-head">
+        <div><div class="kicker">읽을거리</div><h2>모임 이야기와 읽을거리</h2></div>
+        <button class="btn" type="button" id="story-open" aria-expanded="false" aria-controls="story-form">✏️ 글쓰기</button>
+      </div>
+      <form class="card inquiry-form story-form hidden" id="story-form">
+        <label for="story-name">이름</label>
+        <input id="story-name" type="text" maxlength="20" placeholder="예: 김선생" required>
+        <label for="story-title">제목</label>
+        <input id="story-title" type="text" maxlength="60" placeholder="예: 『에밀』을 읽고 떠오른 우리 반 이야기" required>
+        <label for="story-body">내용</label>
+        <textarea id="story-body" rows="6" maxlength="2000" placeholder="모임에서 나눈 이야기, 마음에 남은 문장, 읽고 느낀 점을 편하게 적어 주세요." required></textarea>
+        <div class="story-hp" aria-hidden="true"><label for="story-website">비워 두세요</label><input id="story-website" type="text" tabindex="-1" autocomplete="off"></div>
+        <p class="form-note">링크만 있으면 누구나 볼 수 있어요. 학생 이름·연락처 같은 개인정보는 적지 말아 주세요. 올린 글은 운영자가 지울 수 있어요.</p>
+        <div class="actions">
+          <button class="btn" type="submit" id="story-submit">올리기</button>
+          <button class="btn ghost" type="button" id="story-cancel">취소</button>
+        </div>
+        <p class="form-done hidden" id="story-msg" role="status"></p>
+      </form>
       <ul class="post-list" id="posts"></ul>
     </section>
 
