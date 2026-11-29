@@ -13,7 +13,12 @@ async function renderPublic() {
   ["#contact-top", "#contact-hero"].forEach((id) => { const el = $(id); if (el) el.href = BRAND.contactUrl; });
   $("#footer-text").textContent = `© ${new Date().getFullYear()} ${BRAND.name}`;
   $("#services").innerHTML = BRAND.services
-    .map((s, i) => `<div class="card"><span class="svc-icon svc-icon-${i % 3}" aria-hidden="true">${SVC_ICONS[i % 3]}</span><h3>${esc(s.title)}</h3><p>${esc(s.desc)}</p></div>`)
+    .map((s, i) => {
+      const inner = `<span class="svc-icon svc-icon-${i % 3}" aria-hidden="true">${SVC_ICONS[i % 3]}</span><h3>${esc(s.title)}</h3><p>${esc(s.desc)}</p>`;
+      return s.link
+        ? `<a class="card card-link" href="${esc(s.link)}">${inner}<span class="card-more">${esc(s.linkText || "자세히 보기")} <span aria-hidden="true">→</span></span></a>`
+        : `<div class="card">${inner}</div>`;
+    })
     .join("");
 
   renderMeeting();
@@ -86,7 +91,24 @@ async function renderBoard() {
           <p class="story-body">${esc(it.s.body)}</p>
         </details></li>`).join("")
     : `<li class="empty">아직 글이 없어요. 첫 번째 모임 이야기를 남겨 주세요!</li>`;
+
+  // 최신 글 3개만 먼저 보여 주고, 더 있으면 [전체 보기] 버튼
+  const more = $("#posts-more");
+  const extra = Array.from(document.querySelectorAll("#posts > li")).slice(BOARD_PREVIEW);
+  extra.forEach((li) => li.classList.add("hidden"));
+  if (!more) return;
+  more.classList.toggle("hidden", extra.length === 0);
+  let open = false;
+  more.textContent = `전체 보기 (${items.length}개)`;
+  more.onclick = () => {
+    open = !open;
+    extra.forEach((li) => li.classList.toggle("hidden", !open));
+    more.textContent = open ? "접기" : `전체 보기 (${items.length}개)`;
+    more.setAttribute("aria-expanded", String(open));
+    if (!open) $("#post-section").scrollIntoView({ block: "start" });
+  };
 }
+const BOARD_PREVIEW = 3; // 처음에 보여 줄 글 수
 
 function initStoryForm() {
   const form = $("#story-form"), open = $("#story-open");
