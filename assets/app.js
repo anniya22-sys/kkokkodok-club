@@ -13,7 +13,7 @@ async function renderPublic() {
   ["#contact-top", "#contact-hero"].forEach((id) => { const el = $(id); if (el) el.href = BRAND.contactUrl; });
   $("#footer-text").textContent = `© ${new Date().getFullYear()} ${BRAND.name}`;
   $("#services").innerHTML = BRAND.services
-    .map((s) => `<div class="card"><h3>${esc(s.title)}</h3><p>${esc(s.desc)}</p></div>`)
+    .map((s, i) => `<div class="card"><span class="svc-icon svc-icon-${i % 3}" aria-hidden="true">${SVC_ICONS[i % 3]}</span><h3>${esc(s.title)}</h3><p>${esc(s.desc)}</p></div>`)
     .join("");
 
   renderMeeting();
@@ -51,7 +51,21 @@ async function renderPublic() {
     : `<li class="empty">발행된 콘텐츠가 곧 올라옵니다.</li>`;
 }
 
+// 핵심 서비스 아이콘 (책 · 자료 · 사진)
+const SVC_ICONS = [
+  '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 5.5C5.5 4 8.5 4 12 6c3.5-2 6.5-2 9-.5V19c-2.5-1.5-5.5-1.5-9 .5-3.5-2-6.5-2-9-.5z"/><path d="M12 6v13.5"/></svg>',
+  '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h4"/></svg>',
+  '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="15" rx="2"/><circle cx="9" cy="10" r="1.6"/><path d="M21 16l-5-5-9 9"/></svg>'
+];
+
 // ---------- 다음 모임 일정 ----------
+function dday(d) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(d || "");
+  if (!m) return "";
+  const t = new Date(); t.setHours(0, 0, 0, 0);
+  const n = Math.round((new Date(+m[1], m[2] - 1, +m[3]) - t) / 86400000);
+  return n === 0 ? "오늘" : n > 0 ? `D-${n}` : "";
+}
 function meetingDate(d) {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(d || "");
   if (!m) return d || "";
@@ -75,15 +89,26 @@ async function renderMeeting() {
     try { const r = await SheetAPI.meeting(); if (r.ok) m = r.meeting; } catch (e) { /* 연결 실패 시 안내 문구 */ }
   }
   if (!m) { box.innerHTML = `<p class="empty">다음 모임 일정은 곧 안내해 드릴게요.</p>`; return; }
+  const dm = /^(\d{4})-(\d{2})-(\d{2})$/.exec(m.date || "");
+  const day = dm ? "일월화수목금토"[new Date(+dm[1], dm[2] - 1, +dm[3]).getDay()] : "";
   const rows = [
-    ["일시", [meetingDate(m.date), meetingTime(m.time)].filter(Boolean).join(" ")],
+    ["시간", meetingTime(m.time)],
     ["장소", m.place],
     ["발제", m.presenter]
   ].filter((r) => r[1]);
+  const dd = dday(m.date);
   box.innerHTML = `
-    <h3 class="meeting-book">『${esc(m.book)}』${m.author ? `<span class="meta"> · ${esc(m.author)}</span>` : ""}</h3>
-    <dl class="meeting-info">${rows.map((r) => `<dt>${r[0]}</dt><dd>${esc(r[1])}</dd>`).join("")}</dl>
-    ${m.note ? `<p class="meeting-note">${esc(m.note)}</p>` : ""}`;
+    <div class="ticket">
+      <div class="ticket-date">${dm ? `<span>${+dm[2]}월</span><strong>${+dm[3]}</strong><span>${day}요일</span>` : esc(m.date)}</div>
+      <div class="ticket-body">
+        <div class="ticket-top">
+          <h3 class="meeting-book">『${esc(m.book)}』${m.author ? `<span class="meta"> ${esc(m.author)}</span>` : ""}</h3>
+          ${dd ? `<span class="dday">${dd}</span>` : ""}
+        </div>
+        <dl class="meeting-info">${rows.map((r) => `<dt>${r[0]}</dt><dd>${esc(r[1])}</dd>`).join("")}</dl>
+        ${m.note ? `<p class="meeting-note">${esc(m.note)}</p>` : ""}
+      </div>
+    </div>`;
 }
 
 function fillMeetingForm(m) {
