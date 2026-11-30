@@ -372,9 +372,10 @@ async function loadPhotos() {
     const r = await SheetAPI.photos();
     if (!r.ok) throw new Error(r.error);
     const list = r.photos || [];
+    PHOTOS = Object.fromEntries(list.map((p) => [String(p.id), p]));
     box.innerHTML = list.length
       ? list.map((p) => `<li><figure class="photo-item">
-          <button type="button" data-big="${esc(SheetAPI.photoSrc(p.fileId, 1600))}" data-cap="${esc(p.caption)}" aria-label="사진 크게 보기">
+          <button type="button" data-id="${esc(p.id)}" aria-label="사진 크게 보기">
             <img src="${esc(SheetAPI.photoSrc(p.fileId, 800))}" alt="${esc(p.caption || "모임 사진")}" loading="lazy">
           </button>
           <figcaption>${p.caption ? `${esc(p.caption)}<br>` : ""}<span class="meta">${esc(p.name)} · ${esc(p.createdAt)}</span></figcaption>
@@ -385,18 +386,57 @@ async function loadPhotos() {
   }
 }
 
+let PHOTOS = {};
+let PHOTO_OPEN = null; // 지금 크게 보고 있는 사진
+
 function initPhotoView() {
-  const dlg = $("#photo-view");
+  const dlg = $("#photo-view"), form = $("#photo-edit-form"), msg = $("#pe-msg");
+  const say = (t) => { msg.textContent = t; msg.classList.toggle("hidden", !t); };
+  const closeEdit = () => { form.reset(); say(""); form.classList.add("hidden"); $("#photo-edit-open").classList.remove("hidden"); };
   $("#photos").addEventListener("click", (e) => {
-    const b = e.target.closest("[data-big]");
-    if (!b) return;
-    $("#photo-view-img").src = b.dataset.big;
-    $("#photo-view-img").alt = b.dataset.cap || "모임 사진";
-    $("#photo-view-cap").textContent = b.dataset.cap || "";
+    const b = e.target.closest("[data-id]");
+    const p = b && PHOTOS[b.dataset.id];
+    if (!p) return;
+    PHOTO_OPEN = p;
+    $("#photo-view-img").src = SheetAPI.photoSrc(p.fileId, 1600);
+    $("#photo-view-img").alt = p.caption || "모임 사진";
+    $("#photo-view-cap").textContent = p.caption || "";
+    closeEdit();
     dlg.showModal();
   });
   $("#photo-view-close").addEventListener("click", () => dlg.close());
   dlg.addEventListener("click", (e) => { if (e.target === dlg) dlg.close(); });
+
+  // [수정]: 사진 교체 + 설명 고치기 (사진 비밀번호 확인)
+  $("#photo-edit-open").addEventListener("click", () => {
+    if (!PHOTO_OPEN) return;
+    form.classList.remove("hidden");
+    $("#photo-edit-open").classList.add("hidden");
+    $("#pe-caption").value = PHOTO_OPEN.caption || "";
+    if (!PHOTO_OPEN.hasPin) say("이 사진은 사진 비밀번호 없이 올라와서, 운영자가 관리 페이지 [모임 사진] 탭에서 고칠 수 있어요.");
+    $("#pe-file").focus();
+  });
+  $("#pe-cancel").addEventListener("click", closeEdit);
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const btn = $("#pe-submit");
+    btn.disabled = true;
+    try {
+      const f = $("#pe-file").files[0];
+      say(f ? "새 사진을 올리는 중이에요…" : "저장하는 중이에요…");
+      const payload = { id: PHOTO_OPEN.id, caption: $("#pe-caption").value.trim(), pin: $("#pe-pin").value };
+      if (f) payload.image = await shrinkImage(f);
+      const r = await SheetAPI.editPhoto(payload);
+      if (!r.ok) throw new Error(r.error);
+      say("");
+      dlg.close();
+      await loadPhotos();
+    } catch (err) {
+      say("고치지 못했어요: " + err.message);
+    } finally {
+      btn.disabled = false;
+    }
+  });
 }
 
 // 휴대폰 사진은 크기가 커서, 올리기 전에 가로·세로 1600px 안으로 줄여 JPG로 바꿈
@@ -450,7 +490,7 @@ function initPhotoForm() {
       for (const f of files) {
         say(`사진을 올리는 중이에요… (${done + 1}/${files.length})`);
         const image = await shrinkImage(f);
-        const r = await SheetAPI.addPhoto({ name: $("#photo-name").value.trim(), caption: $("#photo-caption").value.trim(), image, website: $("#photo-website").value });
+        const r = await SheetAPI.addPhoto({ name: $("#photo-name").value.trim(), caption: $("#photo-caption").value.trim(), pin: $("#photo-pin").value, image, website: $("#photo-website").value });
         if (!r.ok) throw new Error(r.error);
         done++;
       }
@@ -476,14 +516,46 @@ async function loadAdminPhotos() {
     const r = await SheetAPI.call("listPhotos");
     if (!r.ok) { box.innerHTML = `<p class="empty">불러오지 못했습니다: ${esc(r.error)}</p>`; return; }
     const list = (r.photos || []).filter((p) => p.status === "공개");
+    ADMIN_PHOTOS = Object.fromEntries(list.map((p) => [String(p.id), p]));
     box.innerHTML = list.length
-      ? `<div class="admin-photos">${list.map((p) => `<div class="card">
+      ? `<div class="admin-photos">${list.map((p) => `<div class="card" id="ap-${esc(p.id)}">
           <img src="${esc(SheetAPI.photoSrc(p.fileId, 400))}" alt="${esc(p.caption || "모임 사진")}" loading="lazy">
-          <div style="font-size:14px;margin:8px 0">${esc(p.caption)}<div style="color:var(--muted);font-size:13px">${esc(p.name)} · ${esc(p.createdAt)}</div></div>
-          <button class="btn small ghost" onclick="deletePhoto('${esc(p.id)}')">삭제</button>
+          <div style="font-size:14px;margin:8px 0">${esc(p.caption)}<div style="color:var(--muted);font-size:13px">${esc(p.name)} · ${esc(p.createdAt)}${p.updatedAt ? ` · 수정 ${esc(p.updatedAt)}` : ""}</div></div>
+          <div class="actions"><button class="btn small" onclick="adminEditPhoto('${esc(p.id)}')">수정</button><button class="btn small ghost" onclick="deletePhoto('${esc(p.id)}')">삭제</button></div>
         </div>`).join("")}</div>`
       : `<p class="empty">아직 올라온 사진이 없습니다.</p>`;
   } catch (e) { box.innerHTML = `<p class="empty">불러오지 못했습니다. 잠시 뒤 다시 열어 주세요.</p>`; }
+}
+
+let ADMIN_PHOTOS = {};
+
+// 관리 페이지에서 사진 고치기 (관리 비밀번호로 확인하므로 사진 비밀번호 필요 없음)
+function adminEditPhoto(id) {
+  const p = ADMIN_PHOTOS[id], card = document.getElementById("ap-" + id);
+  if (!p || !card || card.querySelector(".story-edit")) return;
+  const f = document.createElement("form");
+  f.className = "inquiry-form story-edit";
+  f.innerHTML = `
+    <label>새 사진으로 바꾸기 <span class="label-note">(비워 두면 그대로)</span></label><input type="file" name="file" accept="image/*">
+    <label>한 줄 설명</label><input type="text" name="caption" maxlength="100">
+    <div class="actions"><button class="btn small" type="submit">저장</button><button class="btn small ghost" type="button" data-cancel>취소</button></div>`;
+  const fld = (n) => f.querySelector(`[name="${n}"]`);
+  fld("caption").value = p.caption || "";
+  card.appendChild(f);
+  f.querySelector("[data-cancel]").addEventListener("click", () => f.remove());
+  f.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const btn = f.querySelector('[type="submit"]');
+    btn.disabled = true;
+    try {
+      const payload = { id, caption: fld("caption").value.trim() };
+      if (fld("file").files[0]) { notice("새 사진을 올리는 중…"); payload.image = await shrinkImage(fld("file").files[0]); }
+      const r = await SheetAPI.call("editPhotoAdmin", payload);
+      if (!r.ok) throw new Error(r.error);
+      notice("사진을 고쳤습니다. 사진 페이지에도 바로 반영돼요.");
+      loadAdminPhotos();
+    } catch (err) { notice("고치지 못했습니다: " + err.message); btn.disabled = false; }
+  });
 }
 
 async function deletePhoto(id) {

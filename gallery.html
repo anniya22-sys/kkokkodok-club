@@ -41,6 +41,8 @@
         <input id="photo-name" type="text" maxlength="20" placeholder="예: 김선생" required>
         <label for="photo-caption">한 줄 설명 <span class="label-note">(선택)</span></label>
         <input id="photo-caption" type="text" maxlength="100" placeholder="예: 11월 모임, 『에밀』을 함께 읽은 날">
+        <label for="photo-pin">사진 비밀번호 <span class="label-note">(나중에 사진을 바꾸거나 설명을 고칠 때 써요 · 4자 이상)</span></label>
+        <input id="photo-pin" type="password" minlength="4" maxlength="20" autocomplete="new-password" placeholder="예: 숫자 4자리" required>
         <div class="story-hp" aria-hidden="true"><label for="photo-website">비워 두세요</label><input id="photo-website" type="text" tabindex="-1" autocomplete="off"></div>
         <p class="form-note">링크만 있으면 누구나 볼 수 있어요. 얼굴이 나온 사진은 함께 찍힌 분께 먼저 물어봐 주세요. 학생 얼굴·이름이 보이는 사진은 올리지 말아 주세요. 올린 사진은 운영자가 지울 수 있어요.</p>
         <div class="actions">
@@ -63,6 +65,20 @@
     <button class="guide-close" type="button" id="photo-view-close" aria-label="닫기">×</button>
     <img id="photo-view-img" alt="">
     <p id="photo-view-cap"></p>
+    <div class="photo-view-actions"><button class="btn small ghost" type="button" id="photo-edit-open">✏️ 수정</button></div>
+    <form class="inquiry-form story-edit photo-edit hidden" id="photo-edit-form">
+      <label for="pe-file">새 사진으로 바꾸기 <span class="label-note">(바꾸지 않으려면 비워 두세요)</span></label>
+      <input id="pe-file" type="file" accept="image/*">
+      <label for="pe-caption">한 줄 설명</label>
+      <input id="pe-caption" type="text" maxlength="100">
+      <label for="pe-pin">사진 비밀번호</label>
+      <input id="pe-pin" type="password" maxlength="20" autocomplete="current-password" required>
+      <div class="actions">
+        <button class="btn small" type="submit" id="pe-submit">고친 내용 저장</button>
+        <button class="btn small ghost" type="button" id="pe-cancel">취소</button>
+      </div>
+      <p class="form-done hidden" id="pe-msg" role="status"></p>
+    </form>
   </dialog>
 
   <script src="assets/config.js"></script>

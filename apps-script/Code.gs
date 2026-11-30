@@ -29,8 +29,8 @@ const STORY_PIN_TRIES = 5; // 글 비밀번호를 10분 동안 틀릴 수 있는
 const STORY_LIMIT = { name: 20, title: 60, body: 2000 };
 const STORY_PER_MINUTE = 5; // 1분에 올릴 수 있는 글 수 (도배 막기)
 const PHOTO_SHEET = '사진';
-const PHOTO_HEADERS = ['ID', '등록일', '이름', '설명', '파일 ID', '상태'];
-const PHOTO_KEYS = ['id', 'createdAt', 'name', 'caption', 'fileId', 'status'];
+const PHOTO_HEADERS = ['ID', '등록일', '이름', '설명', '파일 ID', '상태', '사진 비밀번호(암호화)', '수정일'];
+const PHOTO_KEYS = ['id', 'createdAt', 'name', 'caption', 'fileId', 'status', 'pinHash', 'updatedAt'];
 const PHOTO_LIMIT = { name: 20, caption: 100, bytes: 4 * 1024 * 1024 };
 const PHOTO_PER_10MIN = 20; // 10분에 올릴 수 있는 사진 수 (도배 막기)
 const PHOTO_FOLDER_NAME = '꼬꼬독 모임 사진';
@@ -113,10 +113,10 @@ function doPost(e) {
     finally { lock.releaseLock(); }
   }
   // 누구나 쓸 수 있는 요청: 모임 사진 올리기
-  if (body.action === 'addPhoto') {
+  if (body.action === 'addPhoto' || body.action === 'editPhoto') {
     const lock = LockService.getScriptLock();
     lock.waitLock(30000);
-    try { return out(addPhoto(body)); }
+    try { return out(body.action === 'addPhoto' ? addPhoto(body) : editPhoto(body, false)); }
     catch (err) { return out({ ok: false, error: String(err) }); }
     finally { lock.releaseLock(); }
   }
@@ -142,6 +142,7 @@ function doPost(e) {
       case 'editStoryAdmin': return out(editStory(body, true));
       case 'listPhotos': return out({ ok: true, photos: readPhotos(true) });
       case 'deletePhoto': return out(deletePhoto(body.id));
+      case 'editPhotoAdmin': return out(editPhoto(body, true));
       default: return out({ ok: false, error: '알 수 없는 요청' });
     }
   } catch (err) {
@@ -424,8 +425,71 @@ function photoSheet() {
     sh.appendRow(PHOTO_HEADERS);
     sh.setFrozenRows(1);
     sh.getRange(1, 1, 1, PHOTO_HEADERS.length).setFontWeight('bold');
+  } else if (sh.getLastColumn() < PHOTO_HEADERS.length) {
+    // 예전에 만든 '사진' 시트에 새 칸(사진 비밀번호, 수정일) 제목 붙이기
+    sh.getRange(1, 1, 1, PHOTO_HEADERS.length).setValues([PHOTO_HEADERS]).setFontWeight('bold');
   }
   return sh;
+}
+
+// 보낸 사진(data:image/...;base64,...)을 확인해서 드라이브에 저장하고 파일 ID를 돌려줌
+function savePhotoFile(image, id) {
+  const m = /^data:image\/(jpeg|png|webp);base64,([A-Za-z0-9+/=]+)$/.exec(String(image || ''));
+  if (!m) return { error: '사진 파일만 올릴 수 있어요' };
+  const bytes = Utilities.base64Decode(m[2]);
+  if (bytes.length > PHOTO_LIMIT.bytes) return { error: '사진이 너무 커요' };
+  const ext = m[1] === 'jpeg' ? 'jpg' : m[1];
+  const file = photoFolder().createFile(Utilities.newBlob(bytes, 'image/' + m[1], id + '.' + ext));
+  file.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW); // 사진 페이지에서 보이게
+  return { fileId: file.getId() };
+}
+
+function photoRateOk() {
+  const cache = CacheService.getScriptCache();
+  const count = Number(cache.get('photo-count') || 0);
+  if (count >= PHOTO_PER_10MIN) return false;
+  cache.put('photo-count', String(count + 1), 600);
+  return true;
+}
+
+// 사진 고치기(설명 바꾸기·사진 교체): 올린 사람은 사진 비밀번호로, 운영자는 관리 비밀번호로 (asAdmin)
+function editPhoto(b, asAdmin) {
+  const caption = String(b.caption || '').trim();
+  if (caption.length > PHOTO_LIMIT.caption) return { ok: false, error: `설명은 ${PHOTO_LIMIT.caption}자까지 적을 수 있어요` };
+  const sh = photoSheet();
+  const last = sh.getLastRow();
+  if (last < 2) return { ok: false, error: '해당 사진이 없습니다' };
+  const rows = sh.getRange(2, 1, last - 1, PHOTO_KEYS.length).getValues();
+  const col = (k) => PHOTO_KEYS.indexOf(k);
+  for (let i = 0; i < rows.length; i++) {
+    if (String(rows[i][col('id')]) !== String(b.id)) continue;
+    if (rows[i][col('status')] !== '공개') return { ok: false, error: '지워진 사진은 고칠 수 없어요' };
+    if (!asAdmin) {
+      const cache = CacheService.getScriptCache();
+      const key = 'photo-pin-fail-' + b.id;
+      const fails = Number(cache.get(key) || 0);
+      if (fails >= STORY_PIN_TRIES) return { ok: false, error: '사진 비밀번호를 여러 번 틀렸어요. 10분 뒤에 다시 해 주세요' };
+      if (!rows[i][col('pinHash')]) return { ok: false, error: '이 사진은 사진 비밀번호가 없어서 운영자만 고칠 수 있어요' };
+      if (!checkPin(String(b.pin || ''), String(rows[i][col('pinHash')]))) {
+        cache.put(key, String(fails + 1), 600);
+        return { ok: false, error: '사진 비밀번호가 맞지 않아요' };
+      }
+      cache.remove(key);
+    }
+    const r = i + 2;
+    if (b.image) {
+      if (!asAdmin && !photoRateOk()) return { ok: false, error: '사진이 한꺼번에 많이 올라오고 있어요. 10분 뒤에 다시 해 주세요' };
+      const saved = savePhotoFile(b.image, String(b.id) + '-' + Utilities.formatDate(new Date(), 'Asia/Seoul', 'HHmmss'));
+      if (saved.error) return { ok: false, error: saved.error };
+      const oldId = String(rows[i][col('fileId')]);
+      sh.getRange(r, col('fileId') + 1).setValue(saved.fileId);
+      try { DriveApp.getFileById(oldId).setTrashed(true); } catch (e) {} // 예전 사진은 드라이브 휴지통으로
+    }
+    sh.getRange(r, col('caption') + 1).setValue(plainText(caption));
+    sh.getRange(r, col('updatedAt') + 1).setValue(today());
+    return { ok: true };
+  }
+  return { ok: false, error: '해당 사진이 없습니다' };
 }
 
 function addPhoto(b) {
@@ -435,21 +499,14 @@ function addPhoto(b) {
   if (!name) return { ok: false, error: '이름을 적어 주세요' };
   if (name.length > PHOTO_LIMIT.name) return { ok: false, error: `이름은 ${PHOTO_LIMIT.name}자까지 적을 수 있어요` };
   if (caption.length > PHOTO_LIMIT.caption) return { ok: false, error: `설명은 ${PHOTO_LIMIT.caption}자까지 적을 수 있어요` };
-  const m = /^data:image\/(jpeg|png|webp);base64,([A-Za-z0-9+/=]+)$/.exec(String(b.image || ''));
-  if (!m) return { ok: false, error: '사진 파일만 올릴 수 있어요' };
-  const bytes = Utilities.base64Decode(m[2]);
-  if (bytes.length > PHOTO_LIMIT.bytes) return { ok: false, error: '사진이 너무 커요' };
-
-  const cache = CacheService.getScriptCache();
-  const count = Number(cache.get('photo-count') || 0);
-  if (count >= PHOTO_PER_10MIN) return { ok: false, error: '사진이 한꺼번에 많이 올라오고 있어요. 10분 뒤에 다시 올려 주세요' };
-  cache.put('photo-count', String(count + 1), 600);
+  const pin = String(b.pin || '');
+  if (pin.length < STORY_PIN.min || pin.length > STORY_PIN.max) return { ok: false, error: `사진 비밀번호는 ${STORY_PIN.min}~${STORY_PIN.max}자로 정해 주세요` };
+  if (!photoRateOk()) return { ok: false, error: '사진이 한꺼번에 많이 올라오고 있어요. 10분 뒤에 다시 올려 주세요' };
 
   const id = 'P' + Utilities.formatDate(new Date(), 'Asia/Seoul', 'yyMMddHHmmss') + '-' + Math.floor(Math.random() * 900 + 100);
-  const ext = m[1] === 'jpeg' ? 'jpg' : m[1];
-  const file = photoFolder().createFile(Utilities.newBlob(bytes, 'image/' + m[1], id + '.' + ext));
-  file.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW); // 사진 페이지에서 보이게
-  photoSheet().appendRow([id, today(), plainText(name), plainText(caption), file.getId(), '공개']);
+  const saved = savePhotoFile(b.image, id);
+  if (saved.error) return { ok: false, error: saved.error };
+  photoSheet().appendRow([id, today(), plainText(name), plainText(caption), saved.fileId, '공개', hashPin(pin, Utilities.getUuid()), '']);
   return { ok: true, id: id };
 }
 
@@ -458,7 +515,13 @@ function readPhotos(includeDeleted) {
   const last = sh.getLastRow();
   if (last < 2) return [];
   return sh.getRange(2, 1, last - 1, PHOTO_KEYS.length).getDisplayValues()
-    .map(r => { const o = {}; PHOTO_KEYS.forEach((k, i) => (o[k] = r[i])); return o; })
+    .map(r => {
+      const o = {};
+      PHOTO_KEYS.forEach((k, i) => (o[k] = r[i]));
+      o.hasPin = !!o.pinHash;
+      delete o.pinHash; // 암호화된 사진 비밀번호도 밖으로 보내지 않음
+      return o;
+    })
     .filter(o => includeDeleted || o.status === '공개')
     .reverse()
     .slice(0, includeDeleted ? 500 : 200);

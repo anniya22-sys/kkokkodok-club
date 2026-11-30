@@ -51,6 +51,15 @@ const SheetAPI = {
     });
     return r.json();
   },
+  // 올린 사람이 사진 비밀번호로 고치기 (관리 비밀번호는 보내지 않음)
+  async editPhoto(photo) {
+    const r = await fetch(this.url(), {
+      method: "POST",
+      headers: { "Content-Type": "text/plain;charset=utf-8" },
+      body: JSON.stringify(Object.assign({ action: "editPhoto" }, photo))
+    });
+    return r.json();
+  },
   // 드라이브에 저장된 사진 주소 (w = 가로 크기)
   photoSrc(fileId, w = 800) {
     return "https://drive.google.com/thumbnail?id=" + encodeURIComponent(fileId) + "&sz=w" + w;
