@@ -355,6 +355,145 @@ async function deleteStory(id) {
   loadAdminStories();
 }
 
+// ---------- 모임 사진 페이지 (gallery.html) ----------
+async function renderGallery() {
+  document.title = "모임 사진 · " + BRAND.name;
+  $("#brand-name").textContent = BRAND.name;
+  $("#footer-text").textContent = `© ${new Date().getFullYear()} ${BRAND.name}`;
+  initPhotoForm();
+  initPhotoView();
+  await loadPhotos();
+}
+
+async function loadPhotos() {
+  const box = $("#photos");
+  if (!LIVE) { box.innerHTML = `<li class="empty">구글 시트와 연결되면 사진이 여기에 모여요.</li>`; return; }
+  try {
+    const r = await SheetAPI.photos();
+    if (!r.ok) throw new Error(r.error);
+    const list = r.photos || [];
+    box.innerHTML = list.length
+      ? list.map((p) => `<li><figure class="photo-item">
+          <button type="button" data-big="${esc(SheetAPI.photoSrc(p.fileId, 1600))}" data-cap="${esc(p.caption)}" aria-label="사진 크게 보기">
+            <img src="${esc(SheetAPI.photoSrc(p.fileId, 800))}" alt="${esc(p.caption || "모임 사진")}" loading="lazy">
+          </button>
+          <figcaption>${p.caption ? `${esc(p.caption)}<br>` : ""}<span class="meta">${esc(p.name)} · ${esc(p.createdAt)}</span></figcaption>
+        </figure></li>`).join("")
+      : `<li class="empty">아직 올라온 사진이 없어요. 첫 사진을 올려 주세요 📷</li>`;
+  } catch (e) {
+    box.innerHTML = `<li class="empty">사진을 불러오지 못했어요. 잠시 뒤 새로고침해 주세요.</li>`;
+  }
+}
+
+function initPhotoView() {
+  const dlg = $("#photo-view");
+  $("#photos").addEventListener("click", (e) => {
+    const b = e.target.closest("[data-big]");
+    if (!b) return;
+    $("#photo-view-img").src = b.dataset.big;
+    $("#photo-view-img").alt = b.dataset.cap || "모임 사진";
+    $("#photo-view-cap").textContent = b.dataset.cap || "";
+    dlg.showModal();
+  });
+  $("#photo-view-close").addEventListener("click", () => dlg.close());
+  dlg.addEventListener("click", (e) => { if (e.target === dlg) dlg.close(); });
+}
+
+// 휴대폰 사진은 크기가 커서, 올리기 전에 가로·세로 1600px 안으로 줄여 JPG로 바꿈
+function shrinkImage(file, max = 1600) {
+  return new Promise((resolve, reject) => {
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => {
+      const k = Math.min(1, max / Math.max(img.width, img.height));
+      const c = document.createElement("canvas");
+      c.width = Math.round(img.width * k);
+      c.height = Math.round(img.height * k);
+      const ctx = c.getContext("2d");
+      ctx.fillStyle = "#fff";
+      ctx.fillRect(0, 0, c.width, c.height);
+      ctx.drawImage(img, 0, 0, c.width, c.height);
+      URL.revokeObjectURL(url);
+      resolve(c.toDataURL("image/jpeg", 0.85));
+    };
+    img.onerror = () => { URL.revokeObjectURL(url); reject(new Error("이 사진은 열 수 없어요")); };
+    img.src = url;
+  });
+}
+
+function initPhotoForm() {
+  const form = $("#photo-form"), open = $("#photo-open"), msg = $("#photo-msg"), file = $("#photo-file");
+  if (!LIVE) { open.classList.add("hidden"); return; }
+  const show = (on) => {
+    form.classList.toggle("hidden", !on);
+    open.setAttribute("aria-expanded", String(on));
+    if (on) file.focus();
+  };
+  const say = (t) => { msg.textContent = t; msg.classList.remove("hidden"); };
+  open.addEventListener("click", () => show(form.classList.contains("hidden")));
+  $("#photo-cancel").addEventListener("click", () => { form.reset(); $("#photo-preview").innerHTML = ""; msg.classList.add("hidden"); show(false); });
+  file.addEventListener("change", () => {
+    const files = [...file.files].slice(0, 5);
+    $("#photo-preview").innerHTML = "";
+    files.forEach((f) => { const im = document.createElement("img"); im.src = URL.createObjectURL(f); im.alt = ""; $("#photo-preview").appendChild(im); });
+    if (file.files.length > 5) say("한 번에 5장까지 올릴 수 있어요. 앞의 5장만 올라가요.");
+    else msg.classList.add("hidden");
+  });
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const files = [...file.files].slice(0, 5);
+    if (!files.length) return say("사진을 골라 주세요.");
+    const btn = $("#photo-submit");
+    btn.disabled = true;
+    let done = 0;
+    try {
+      for (const f of files) {
+        say(`사진을 올리는 중이에요… (${done + 1}/${files.length})`);
+        const image = await shrinkImage(f);
+        const r = await SheetAPI.addPhoto({ name: $("#photo-name").value.trim(), caption: $("#photo-caption").value.trim(), image, website: $("#photo-website").value });
+        if (!r.ok) throw new Error(r.error);
+        done++;
+      }
+      form.reset();
+      $("#photo-preview").innerHTML = "";
+      say(`사진 ${done}장을 올렸어요. 고맙습니다!`);
+      await loadPhotos();
+    } catch (err) {
+      say((done ? `${done}장은 올렸지만, ` : "") + "올리지 못했어요: " + err.message);
+      if (done) loadPhotos();
+    } finally {
+      btn.disabled = false;
+    }
+  });
+}
+
+// 관리 페이지: 모임 사진 목록과 삭제
+async function loadAdminPhotos() {
+  const box = $("#tab-photos");
+  if (!box || !LIVE) return;
+  box.innerHTML = `<p class="empty">불러오는 중…</p>`;
+  try {
+    const r = await SheetAPI.call("listPhotos");
+    if (!r.ok) { box.innerHTML = `<p class="empty">불러오지 못했습니다: ${esc(r.error)}</p>`; return; }
+    const list = (r.photos || []).filter((p) => p.status === "공개");
+    box.innerHTML = list.length
+      ? `<div class="admin-photos">${list.map((p) => `<div class="card">
+          <img src="${esc(SheetAPI.photoSrc(p.fileId, 400))}" alt="${esc(p.caption || "모임 사진")}" loading="lazy">
+          <div style="font-size:14px;margin:8px 0">${esc(p.caption)}<div style="color:var(--muted);font-size:13px">${esc(p.name)} · ${esc(p.createdAt)}</div></div>
+          <button class="btn small ghost" onclick="deletePhoto('${esc(p.id)}')">삭제</button>
+        </div>`).join("")}</div>`
+      : `<p class="empty">아직 올라온 사진이 없습니다.</p>`;
+  } catch (e) { box.innerHTML = `<p class="empty">불러오지 못했습니다. 잠시 뒤 다시 열어 주세요.</p>`; }
+}
+
+async function deletePhoto(id) {
+  if (!confirm("이 사진을 지울까요? 사진 파일은 구글 드라이브 휴지통으로 옮겨져요.")) return;
+  const r = await SheetAPI.call("deletePhoto", { id });
+  if (!r.ok) { notice("지우지 못했습니다: " + r.error); return; }
+  notice("사진을 지웠습니다. 사진 페이지에서 더 이상 보이지 않아요.");
+  loadAdminPhotos();
+}
+
 function renderBooks() {
   $("#book-list").innerHTML = BOOKS.length
     ? BOOKS.map((b) => `<div class="card book-card">
@@ -494,6 +633,7 @@ async function enterAdmin() {
     await loadItems();
     loadMeetingForm();
     loadAdminStories();
+    loadAdminPhotos();
   }
   $("#gate").classList.add("hidden");
   $("#console").classList.remove("hidden");
@@ -505,7 +645,7 @@ function initAdmin() {
   $("#enter").addEventListener("click", enterAdmin);
   $("#code").addEventListener("keydown", (e) => { if (e.key === "Enter") enterAdmin(); });
   const refresh = $("#refresh");
-  if (refresh) refresh.addEventListener("click", async () => { await loadItems(); renderAdmin(); loadAdminStories(); notice("새로 불러왔습니다."); });
+  if (refresh) refresh.addEventListener("click", async () => { await loadItems(); renderAdmin(); loadAdminStories(); loadAdminPhotos(); notice("새로 불러왔습니다."); });
   const meetingForm = $("#meeting-form");
   if (meetingForm) meetingForm.addEventListener("submit", saveMeeting);
   const sheetUrl = window.APP_CONFIG && window.APP_CONFIG.SHEET_URL;
@@ -514,7 +654,7 @@ function initAdmin() {
   document.querySelectorAll(".tab").forEach((btn) =>
     btn.addEventListener("click", () => {
       document.querySelectorAll(".tab").forEach((b) => b.classList.toggle("active", b === btn));
-      ["proposals", "drafts", "threads", "records", "meeting", "stories"].forEach((t) =>
+      ["proposals", "drafts", "threads", "records", "meeting", "stories", "photos"].forEach((t) =>
         $(`#tab-${t}`).classList.toggle("hidden", t !== btn.dataset.tab)
       );
     })
@@ -541,4 +681,5 @@ function initGuide() {
 }
 
 if (document.body.dataset.page === "public") { renderPublic(); initGuide(); }
+if (document.body.dataset.page === "gallery") renderGallery();
 if (document.body.dataset.page === "admin") initAdmin();

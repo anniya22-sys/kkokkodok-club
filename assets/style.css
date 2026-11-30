@@ -263,4 +263,23 @@ table { width: 100%; border-collapse: collapse; background: var(--surface); bord
 th, td { text-align: left; padding: 10px 12px; border-bottom: 1px solid var(--line); font-size: 14px; }
 th { background: var(--accent-soft); }
 .table-wrap { overflow-x: auto; }
+
+/* 모임 사진 페이지 */
+.photo-preview { display: flex; flex-wrap: wrap; gap: 8px; }
+.photo-preview img { width: 72px; height: 72px; object-fit: cover; border-radius: 10px; border: 1px solid var(--line); }
+.photo-grid { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 16px; }
+.photo-grid > .empty { grid-column: 1 / -1; }
+.photo-item { margin: 0; background: var(--surface); border: 1px solid var(--line); border-radius: 16px; overflow: hidden; transition: transform .2s, box-shadow .2s; }
+.photo-item:hover { transform: translateY(-3px); box-shadow: 0 10px 24px rgba(15, 110, 110, .12); }
+.photo-item button { display: block; width: 100%; padding: 0; border: 0; background: var(--accent-soft); cursor: zoom-in; }
+.photo-item img { display: block; width: 100%; aspect-ratio: 4 / 3; object-fit: cover; }
+.photo-item figcaption { padding: 10px 14px 12px; font-size: 14px; line-height: 1.5; }
+.photo-item .meta { color: var(--muted); font-size: 13px; }
+.photo-view { border: 0; border-radius: 16px; padding: 16px; max-width: min(92vw, 1000px); background: var(--surface); }
+.photo-view::backdrop { background: rgba(20, 30, 30, .7); }
+.photo-view img { display: block; max-width: 100%; max-height: 78vh; margin: 24px auto 8px; border-radius: 10px; }
+.photo-view p { margin: 0; text-align: center; color: var(--muted); font-size: 14px; }
+.admin-photos { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 12px; }
+.admin-photos img { width: 100%; aspect-ratio: 4 / 3; object-fit: cover; border-radius: 10px; }
+@media (max-width: 600px) { .photo-grid { grid-template-columns: repeat(2, 1fr); gap: 10px; } .photo-item figcaption { padding: 8px 10px; font-size: 13px; } }
 .hidden { display: none; }

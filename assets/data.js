@@ -9,7 +9,7 @@ const BRAND = {
     { title: "월간 독서모임", desc: "한 달에 한 권, 다 못 읽어도 함께 나누는 모임" },
     // link를 적으면 카드를 눌렀을 때 그곳으로 이동해요 (#post-section = 모임 이야기와 읽을거리)
     { title: "발제자료 공유", desc: "이번 모임과 지난 모임 발제자료를 한곳에서", link: "#post-section", linkText: "게시판 보기" },
-    { title: "모임 기록·사진", desc: "나눈 이야기와 모임 사진을 모아 다시 보기" }
+    { title: "모임 기록·사진", desc: "나눈 이야기와 모임 사진을 모아 다시 보기", link: "gallery.html", linkText: "사진 보기" }
   ],
   contactUrl: "#inquiry"
 };

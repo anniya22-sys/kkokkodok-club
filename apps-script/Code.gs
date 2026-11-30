@@ -28,12 +28,19 @@ const STORY_PIN = { min: 4, max: 20 };
 const STORY_PIN_TRIES = 5; // 글 비밀번호를 10분 동안 틀릴 수 있는 횟수
 const STORY_LIMIT = { name: 20, title: 60, body: 2000 };
 const STORY_PER_MINUTE = 5; // 1분에 올릴 수 있는 글 수 (도배 막기)
+const PHOTO_SHEET = '사진';
+const PHOTO_HEADERS = ['ID', '등록일', '이름', '설명', '파일 ID', '상태'];
+const PHOTO_KEYS = ['id', 'createdAt', 'name', 'caption', 'fileId', 'status'];
+const PHOTO_LIMIT = { name: 20, caption: 100, bytes: 4 * 1024 * 1024 };
+const PHOTO_PER_10MIN = 20; // 10분에 올릴 수 있는 사진 수 (도배 막기)
+const PHOTO_FOLDER_NAME = '꼬꼬독 모임 사진';
 
 /* ---------- 시트 메뉴 ---------- */
 function onOpen() {
   SpreadsheetApp.getUi().createMenu('콘텐츠 비서')
     .addItem('① 처음 설정', 'setup')
     .addItem('② 관리 비밀번호 바꾸기', 'setPassword')
+    .addItem('③ 사진 기능 켜기', 'setupPhotos')
     .addSeparator()
     .addItem('Gemini 키 넣기 (선택)', 'setGeminiKey')
     .addToUi();
@@ -86,6 +93,7 @@ function doGet(e) {
     }
     if (action === 'meeting') return out({ ok: true, meeting: nextMeeting() });
     if (action === 'stories') return out({ ok: true, stories: readStories(false) });
+    if (action === 'photos') return out({ ok: true, photos: readPhotos(false) });
     return out({ ok: false, error: '알 수 없는 요청' });
   } catch (err) {
     return out({ ok: false, error: String(err) });
@@ -101,6 +109,14 @@ function doPost(e) {
     const lock = LockService.getScriptLock();
     lock.waitLock(20000);
     try { return out(body.action === 'addStory' ? addStory(body) : editStory(body, false)); }
+    catch (err) { return out({ ok: false, error: String(err) }); }
+    finally { lock.releaseLock(); }
+  }
+  // 누구나 쓸 수 있는 요청: 모임 사진 올리기
+  if (body.action === 'addPhoto') {
+    const lock = LockService.getScriptLock();
+    lock.waitLock(30000);
+    try { return out(addPhoto(body)); }
     catch (err) { return out({ ok: false, error: String(err) }); }
     finally { lock.releaseLock(); }
   }
@@ -124,6 +140,8 @@ function doPost(e) {
       case 'listStories': return out({ ok: true, stories: readStories(true) });
       case 'deleteStory': return out(deleteStory(body.id));
       case 'editStoryAdmin': return out(editStory(body, true));
+      case 'listPhotos': return out({ ok: true, photos: readPhotos(true) });
+      case 'deletePhoto': return out(deletePhoto(body.id));
       default: return out({ ok: false, error: '알 수 없는 요청' });
     }
   } catch (err) {
@@ -377,6 +395,87 @@ function deleteStory(id) {
     if (ids[i][0] === id) { sh.getRange(i + 2, STORY_KEYS.indexOf('status') + 1).setValue('삭제'); return { ok: true }; }
   }
   return { ok: false, error: '해당 글이 없습니다' };
+}
+
+/* ---------- 모임 사진 ---------- */
+// 시트 메뉴 [③ 사진 기능 켜기]: 구글 드라이브에 사진 폴더를 만들고 권한을 허락받음
+function setupPhotos() {
+  const folder = photoFolder();
+  photoSheet();
+  SpreadsheetApp.getUi().alert('사진 기능을 켰어요. 사진은 내 드라이브의 "' + folder.getName() + '" 폴더에 모여요.\n이제 [배포 → 배포 관리 → 연필 → 새 버전]으로 다시 배포해 주세요.');
+}
+
+function photoFolder() {
+  const props = PropertiesService.getScriptProperties();
+  const id = props.getProperty('PHOTO_FOLDER_ID');
+  if (id) { try { return DriveApp.getFolderById(id); } catch (e) {} }
+  const folder = DriveApp.createFolder(PHOTO_FOLDER_NAME);
+  props.setProperty('PHOTO_FOLDER_ID', folder.getId());
+  return folder;
+}
+
+function photoSheet() {
+  const id = PropertiesService.getScriptProperties().getProperty('SHEET_ID');
+  if (!id) throw new Error('시트 메뉴에서 [① 처음 설정]을 먼저 실행하세요');
+  const ss = SpreadsheetApp.openById(id);
+  let sh = ss.getSheetByName(PHOTO_SHEET);
+  if (!sh) {
+    sh = ss.insertSheet(PHOTO_SHEET);
+    sh.appendRow(PHOTO_HEADERS);
+    sh.setFrozenRows(1);
+    sh.getRange(1, 1, 1, PHOTO_HEADERS.length).setFontWeight('bold');
+  }
+  return sh;
+}
+
+function addPhoto(b) {
+  if (b.website) return { ok: true }; // 스팸 로봇은 조용히 무시
+  const name = String(b.name || '').trim();
+  const caption = String(b.caption || '').trim();
+  if (!name) return { ok: false, error: '이름을 적어 주세요' };
+  if (name.length > PHOTO_LIMIT.name) return { ok: false, error: `이름은 ${PHOTO_LIMIT.name}자까지 적을 수 있어요` };
+  if (caption.length > PHOTO_LIMIT.caption) return { ok: false, error: `설명은 ${PHOTO_LIMIT.caption}자까지 적을 수 있어요` };
+  const m = /^data:image\/(jpeg|png|webp);base64,([A-Za-z0-9+/=]+)$/.exec(String(b.image || ''));
+  if (!m) return { ok: false, error: '사진 파일만 올릴 수 있어요' };
+  const bytes = Utilities.base64Decode(m[2]);
+  if (bytes.length > PHOTO_LIMIT.bytes) return { ok: false, error: '사진이 너무 커요' };
+
+  const cache = CacheService.getScriptCache();
+  const count = Number(cache.get('photo-count') || 0);
+  if (count >= PHOTO_PER_10MIN) return { ok: false, error: '사진이 한꺼번에 많이 올라오고 있어요. 10분 뒤에 다시 올려 주세요' };
+  cache.put('photo-count', String(count + 1), 600);
+
+  const id = 'P' + Utilities.formatDate(new Date(), 'Asia/Seoul', 'yyMMddHHmmss') + '-' + Math.floor(Math.random() * 900 + 100);
+  const ext = m[1] === 'jpeg' ? 'jpg' : m[1];
+  const file = photoFolder().createFile(Utilities.newBlob(bytes, 'image/' + m[1], id + '.' + ext));
+  file.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW); // 사진 페이지에서 보이게
+  photoSheet().appendRow([id, today(), plainText(name), plainText(caption), file.getId(), '공개']);
+  return { ok: true, id: id };
+}
+
+function readPhotos(includeDeleted) {
+  const sh = photoSheet();
+  const last = sh.getLastRow();
+  if (last < 2) return [];
+  return sh.getRange(2, 1, last - 1, PHOTO_KEYS.length).getDisplayValues()
+    .map(r => { const o = {}; PHOTO_KEYS.forEach((k, i) => (o[k] = r[i])); return o; })
+    .filter(o => includeDeleted || o.status === '공개')
+    .reverse()
+    .slice(0, includeDeleted ? 500 : 200);
+}
+
+function deletePhoto(id) {
+  const sh = photoSheet();
+  const last = sh.getLastRow();
+  if (last < 2) return { ok: false, error: '해당 사진이 없습니다' };
+  const rows = sh.getRange(2, 1, last - 1, PHOTO_KEYS.length).getDisplayValues();
+  for (let i = 0; i < rows.length; i++) {
+    if (rows[i][0] !== id) continue;
+    sh.getRange(i + 2, PHOTO_KEYS.indexOf('status') + 1).setValue('삭제');
+    try { DriveApp.getFileById(rows[i][PHOTO_KEYS.indexOf('fileId')]).setTrashed(true); } catch (e) {} // 드라이브 휴지통으로
+    return { ok: true };
+  }
+  return { ok: false, error: '해당 사진이 없습니다' };
 }
 
 /* ---------- 도구 ---------- */

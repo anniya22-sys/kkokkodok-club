@@ -38,6 +38,23 @@ const SheetAPI = {
     });
     return r.json();
   },
+  async photos() {
+    const r = await fetch(this.url() + "?action=photos");
+    return r.json();
+  },
+  // 누구나 올리는 사진이라 관리 비밀번호를 보내지 않음
+  async addPhoto(photo) {
+    const r = await fetch(this.url(), {
+      method: "POST",
+      headers: { "Content-Type": "text/plain;charset=utf-8" },
+      body: JSON.stringify(Object.assign({ action: "addPhoto" }, photo))
+    });
+    return r.json();
+  },
+  // 드라이브에 저장된 사진 주소 (w = 가로 크기)
+  photoSrc(fileId, w = 800) {
+    return "https://drive.google.com/thumbnail?id=" + encodeURIComponent(fileId) + "&sz=w" + w;
+  },
   async meeting() {
     const r = await fetch(this.url() + "?action=meeting");
     return r.json();
