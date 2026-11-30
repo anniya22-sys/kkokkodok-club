@@ -35,6 +35,10 @@ html { scroll-behavior: smooth; }
 .menu { display: flex; gap: 4px; margin-left: auto; }
 .menu a { color: var(--muted); text-decoration: none; font-size: 15px; font-weight: 600; padding: 6px 10px; border-radius: 999px; white-space: nowrap; transition: background-color .2s, color .2s; }
 .menu a:hover { background: var(--accent-soft); color: var(--accent); }
+/* 위쪽 오른쪽: 문의하기 + 관리 */
+.top-actions { display: flex; align-items: center; gap: 8px; }
+.admin-top { color: var(--accent); font-size: 14px; font-weight: 600; text-decoration: none; padding: 5px 12px; border: 1px solid var(--accent); border-radius: 999px; white-space: nowrap; transition: background-color .2s, color .2s; }
+.admin-top:hover { background: var(--accent); color: #fff; }
 /* 메뉴로 이동했을 때 제목이 위쪽 메뉴 줄에 가려지지 않게 */
 main section[id] { scroll-margin-top: 76px; }
 @media (max-width: 600px) {
