@@ -34,6 +34,11 @@ const PHOTO_KEYS = ['id', 'createdAt', 'name', 'caption', 'fileId', 'status', 'p
 const PHOTO_LIMIT = { name: 20, caption: 100, bytes: 4 * 1024 * 1024 };
 const PHOTO_PER_10MIN = 20; // 10분에 올릴 수 있는 사진 수 (도배 막기)
 const PHOTO_FOLDER_NAME = '꼬꼬독 모임 사진';
+const READ_SHEET = '읽은 책';
+const READ_HEADERS = ['ID', '등록일', '책 제목', '지은이', '출판사', '읽은 달', '등록한 사람', '상태', '수정일'];
+const READ_KEYS = ['id', 'createdAt', 'title', 'author', 'publisher', 'readMonth', 'by', 'status', 'updatedAt'];
+const READ_LIMIT = { title: 80, author: 60, publisher: 40, by: 20 };
+const READ_PER_MINUTE = 10; // 1분에 등록할 수 있는 책 수 (도배 막기)
 
 /* ---------- 시트 메뉴 ---------- */
 function onOpen() {
@@ -94,6 +99,7 @@ function doGet(e) {
     if (action === 'meeting') return out({ ok: true, meeting: nextMeeting() });
     if (action === 'stories') return out({ ok: true, stories: readStories(false) });
     if (action === 'photos') return out({ ok: true, photos: readPhotos(false) });
+    if (action === 'readbooks') return out({ ok: true, books: readReadBooks(false) });
     return out({ ok: false, error: '알 수 없는 요청' });
   } catch (err) {
     return out({ ok: false, error: String(err) });
@@ -113,6 +119,14 @@ function doPost(e) {
     finally { lock.releaseLock(); }
   }
   // 누구나 쓸 수 있는 요청: 모임 사진 올리기
+  // 누구나 쓸 수 있는 요청: 읽은 책 등록
+  if (body.action === 'addReadBook') {
+    const lock = LockService.getScriptLock();
+    lock.waitLock(20000);
+    try { return out(addReadBook(body)); }
+    catch (err) { return out({ ok: false, error: String(err) }); }
+    finally { lock.releaseLock(); }
+  }
   if (body.action === 'addPhoto' || body.action === 'editPhoto') {
     const lock = LockService.getScriptLock();
     lock.waitLock(30000);
@@ -143,6 +157,9 @@ function doPost(e) {
       case 'listPhotos': return out({ ok: true, photos: readPhotos(true) });
       case 'deletePhoto': return out(deletePhoto(body.id));
       case 'editPhotoAdmin': return out(editPhoto(body, true));
+      case 'listReadBooks': return out({ ok: true, books: readReadBooks(true) });
+      case 'editReadBook': return out(editReadBook(body));
+      case 'deleteReadBook': return out(deleteReadBook(body.id));
       default: return out({ ok: false, error: '알 수 없는 요청' });
     }
   } catch (err) {
@@ -539,6 +556,99 @@ function deletePhoto(id) {
     return { ok: true };
   }
   return { ok: false, error: '해당 사진이 없습니다' };
+}
+
+/* ---------- 읽은 책 목록 ---------- */
+function readSheet() {
+  const id = PropertiesService.getScriptProperties().getProperty('SHEET_ID');
+  if (!id) throw new Error('시트 메뉴에서 [① 처음 설정]을 먼저 실행하세요');
+  const ss = SpreadsheetApp.openById(id);
+  let sh = ss.getSheetByName(READ_SHEET);
+  if (!sh) {
+    sh = ss.insertSheet(READ_SHEET);
+    sh.appendRow(READ_HEADERS);
+    sh.setFrozenRows(1);
+    sh.getRange(1, 1, 1, READ_HEADERS.length).setFontWeight('bold');
+  }
+  return sh;
+}
+
+// 책 정보 확인 (제목은 꼭, 나머지는 선택 / 읽은 달은 2026-11 모양)
+function readBookFields(b) {
+  const f = {
+    title: String(b.title || '').trim(), author: String(b.author || '').trim(),
+    publisher: String(b.publisher || '').trim(), readMonth: String(b.readMonth || '').trim()
+  };
+  if (!f.title) return { error: '책 제목을 적어 주세요' };
+  if (f.title.length > READ_LIMIT.title) return { error: `책 제목은 ${READ_LIMIT.title}자까지 적을 수 있어요` };
+  if (f.author.length > READ_LIMIT.author) return { error: `지은이는 ${READ_LIMIT.author}자까지 적을 수 있어요` };
+  if (f.publisher.length > READ_LIMIT.publisher) return { error: `출판사는 ${READ_LIMIT.publisher}자까지 적을 수 있어요` };
+  if (f.readMonth && !/^\d{4}-\d{2}$/.test(f.readMonth)) return { error: '읽은 달을 다시 골라 주세요' };
+  return f;
+}
+
+function addReadBook(b) {
+  if (b.website) return { ok: true }; // 스팸 로봇은 조용히 무시
+  const f = readBookFields(b);
+  if (f.error) return { ok: false, error: f.error };
+  const by = String(b.by || '').trim();
+  if (by.length > READ_LIMIT.by) return { ok: false, error: `이름은 ${READ_LIMIT.by}자까지 적을 수 있어요` };
+  const same = (s) => String(s).replace(/\s/g, '').toLowerCase();
+  if (readReadBooks(false).some(x => same(x.title) === same(f.title) && same(x.author) === same(f.author))) {
+    return { ok: false, error: '이미 목록에 있는 책이에요' };
+  }
+  const cache = CacheService.getScriptCache();
+  const count = Number(cache.get('read-count') || 0);
+  if (count >= READ_PER_MINUTE) return { ok: false, error: '책이 한꺼번에 많이 등록되고 있어요. 1분 뒤에 다시 해 주세요' };
+  cache.put('read-count', String(count + 1), 60);
+
+  const id = 'B' + Utilities.formatDate(new Date(), 'Asia/Seoul', 'yyMMddHHmmss') + '-' + Math.floor(Math.random() * 900 + 100);
+  readSheet().appendRow([id, today(), plainText(f.title), plainText(f.author), plainText(f.publisher),
+    f.readMonth ? "'" + f.readMonth : '', plainText(by), '공개', '']);
+  return { ok: true, id: id };
+}
+
+// 읽은 달이 최근인 책부터 (읽은 달이 없으면 맨 뒤)
+function readReadBooks(includeDeleted) {
+  const sh = readSheet();
+  const last = sh.getLastRow();
+  if (last < 2) return [];
+  return sh.getRange(2, 1, last - 1, READ_KEYS.length).getDisplayValues()
+    .map(r => { const o = {}; READ_KEYS.forEach((k, i) => (o[k] = r[i])); return o; })
+    .filter(o => includeDeleted || o.status === '공개')
+    .reverse()
+    .sort((a, b) => (b.readMonth || '').localeCompare(a.readMonth || ''))
+    .slice(0, 500);
+}
+
+function findReadRow(id) {
+  const sh = readSheet();
+  const last = sh.getLastRow();
+  if (last < 2) return 0;
+  const ids = sh.getRange(2, 1, last - 1, 1).getDisplayValues();
+  for (let i = 0; i < ids.length; i++) if (ids[i][0] === String(id)) return i + 2;
+  return 0;
+}
+
+function editReadBook(b) {
+  const f = readBookFields(b);
+  if (f.error) return { ok: false, error: f.error };
+  const r = findReadRow(b.id);
+  if (!r) return { ok: false, error: '해당 책이 없습니다' };
+  const sh = readSheet(), col = (k) => READ_KEYS.indexOf(k) + 1;
+  sh.getRange(r, col('title')).setValue(plainText(f.title));
+  sh.getRange(r, col('author')).setValue(plainText(f.author));
+  sh.getRange(r, col('publisher')).setValue(plainText(f.publisher));
+  sh.getRange(r, col('readMonth')).setValue(f.readMonth ? "'" + f.readMonth : '');
+  sh.getRange(r, col('updatedAt')).setValue(today());
+  return { ok: true };
+}
+
+function deleteReadBook(id) {
+  const r = findReadRow(id);
+  if (!r) return { ok: false, error: '해당 책이 없습니다' };
+  readSheet().getRange(r, READ_KEYS.indexOf('status') + 1).setValue('삭제');
+  return { ok: true };
 }
 
 /* ---------- 도구 ---------- */

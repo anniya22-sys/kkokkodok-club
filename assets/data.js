@@ -6,7 +6,7 @@ const BRAND = {
   definition: "꼬꼬독은 부담 없이 함께 읽고 나누는 독서모임입니다.",
   audience: "책을 함께 읽고 싶은 교육자들의 모임",
   services: [
-    { title: "월간 독서모임", desc: "한 달에 한 권, 다 못 읽어도 함께 나누는 모임" },
+    { title: "월간 독서모임", desc: "한 달에 한 권, 다 못 읽어도 함께 나누는 모임", link: "readbooks.html", linkText: "함께 읽은 책 보기" },
     // link를 적으면 카드를 눌렀을 때 그곳으로 이동해요 (#post-section = 모임 이야기와 읽을거리)
     { title: "발제자료 공유", desc: "이번 모임과 지난 모임 발제자료를 한곳에서", link: "#post-section", linkText: "게시판 보기" },
     { title: "모임 기록·사진", desc: "나눈 이야기와 모임 사진을 모아 다시 보기", link: "gallery.html", linkText: "사진 보기" }

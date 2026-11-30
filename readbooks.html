@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>함께 읽은 책 · 꼬꼬독 독서모임</title>
+  <meta name="description" content="꼬꼬독 독서모임이 지금까지 함께 읽은 책 목록이에요. 책 제목, 지은이, 출판사를 한눈에 볼 수 있어요.">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="꼬꼬독 독서모임">
+  <meta property="og:title" content="함께 읽은 책 · 꼬꼬독 독서모임">
+  <meta property="og:description" content="꼬꼬독 독서모임이 지금까지 함께 읽은 책 목록이에요.">
+  <meta property="og:url" content="https://kkokkodok.netlify.app/readbooks.html">
+  <meta property="og:image" content="https://kkokkodok.netlify.app/assets/hero-read.jpg">
+  <meta property="og:locale" content="ko_KR">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.min.css">
+  <link rel="stylesheet" href="assets/style.css">
+</head>
+<body data-page="readbooks">
+  <header class="topbar">
+    <div class="wrap">
+      <a class="logo" id="brand-name" href="./">꼬꼬독 독서모임</a>
+      <div class="top-actions">
+        <a class="btn small ghost" href="./">← 첫 화면으로</a>
+        <a class="admin-top" href="admin.html" rel="nofollow">관리</a>
+      </div>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <section class="section" id="readbooks">
+      <div class="section-head">
+        <div><div class="kicker">월간 독서모임</div><h2>지금까지 함께 읽은 책</h2></div>
+        <button class="btn" type="button" id="rb-open" aria-expanded="false" aria-controls="rb-form">📚 책 등록하기</button>
+      </div>
+      <p class="section-desc" id="rb-count"></p>
+
+      <form class="card inquiry-form story-form hidden" id="rb-form">
+        <label for="rb-title">책 제목</label>
+        <input id="rb-title" type="text" maxlength="80" placeholder="예: 에밀" required>
+        <label for="rb-author">지은이 <span class="label-note">(선택)</span></label>
+        <input id="rb-author" type="text" maxlength="60" placeholder="예: 장 자크 루소">
+        <label for="rb-publisher">출판사 <span class="label-note">(선택)</span></label>
+        <input id="rb-publisher" type="text" maxlength="40" placeholder="예: ○○출판사">
+        <label for="rb-month">읽은 달 <span class="label-note">(선택)</span></label>
+        <input id="rb-month" type="month" placeholder="예: 2026-11" pattern="\d{4}-\d{2}">
+        <label for="rb-by">등록한 사람 <span class="label-note">(선택)</span></label>
+        <input id="rb-by" type="text" maxlength="20" placeholder="예: 김선생">
+        <div class="story-hp" aria-hidden="true"><label for="rb-website">비워 두세요</label><input id="rb-website" type="text" tabindex="-1" autocomplete="off"></div>
+        <p class="form-note">잘못 등록한 책은 운영자가 고치거나 지울 수 있어요.</p>
+        <div class="actions">
+          <button class="btn" type="submit" id="rb-submit">등록하기</button>
+          <button class="btn ghost" type="button" id="rb-cancel">취소</button>
+        </div>
+        <p class="form-done hidden" id="rb-msg" role="status"></p>
+      </form>
+
+      <ol class="read-list" id="rb-list"><li class="empty">책 목록을 불러오는 중이에요…</li></ol>
+    </section>
+  </main>
+
+  <footer>
+    <div class="wrap"><span id="footer-text"></span></div>
+  </footer>
+
+  <script src="assets/config.js"></script>
+  <script src="assets/data.js"></script>
+  <script src="assets/sheet-api.js"></script>
+  <script src="assets/app.js"></script>
+</body>
+</html>

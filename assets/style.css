@@ -282,6 +282,18 @@ th { background: var(--accent-soft); }
 .photo-view-actions { text-align: center; margin-top: 12px; }
 .photo-edit { max-width: 480px; margin: 12px auto 0; text-align: left; }
 .photo-edit .form-done { text-align: left; }
+/* 함께 읽은 책 페이지 */
+.read-list { list-style: none; margin: 0; padding: 0; background: var(--surface); border: 1px solid var(--line); border-radius: 16px; overflow: hidden; counter-reset: rb; }
+.read-list > .empty { padding: 20px 24px; }
+.read-item { counter-increment: rb; display: flex; align-items: center; gap: 14px; padding: 14px 20px; border-bottom: 1px solid var(--line); transition: background-color .2s; }
+.read-item:last-child { border-bottom: 0; }
+.read-item:hover { background: var(--accent-soft); }
+.read-item::before { content: counter(rb); flex: none; width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; background: var(--accent-soft); color: var(--accent); font-weight: 700; font-size: 13px; }
+.read-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.read-title { font-size: 16px; color: var(--text); }
+.read-sub { color: var(--muted); font-size: 14px; }
+.read-month { flex: none; color: var(--accent); font-size: 13px; font-weight: 600; background: var(--accent-soft); padding: 4px 10px; border-radius: 999px; }
+@media (max-width: 600px) { .read-item { padding: 12px 14px; gap: 10px; align-items: flex-start; } .read-month { font-size: 12px; padding: 3px 8px; } }
 .admin-photos { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 12px; }
 .admin-photos img { width: 100%; aspect-ratio: 4 / 3; object-fit: cover; border-radius: 10px; }
 @media (max-width: 600px) { .photo-grid { grid-template-columns: repeat(2, 1fr); gap: 10px; } .photo-item figcaption { padding: 8px 10px; font-size: 13px; } }

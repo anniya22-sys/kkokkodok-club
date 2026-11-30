@@ -507,6 +507,136 @@ function initPhotoForm() {
   });
 }
 
+// ---------- 함께 읽은 책 페이지 (readbooks.html) ----------
+function readMonthText(m) {
+  const x = /^(\d{4})-(\d{2})$/.exec(m || "");
+  return x ? `${x[1]}년 ${Number(x[2])}월` : "";
+}
+
+function readBookLine(b) {
+  return [b.author, b.publisher].filter(Boolean).map(esc).join(" · ");
+}
+
+async function renderReadBooks() {
+  document.title = "함께 읽은 책 · " + BRAND.name;
+  $("#brand-name").textContent = BRAND.name;
+  $("#footer-text").textContent = `© ${new Date().getFullYear()} ${BRAND.name}`;
+  initReadBookForm();
+  await loadReadBooks();
+}
+
+async function loadReadBooks() {
+  const box = $("#rb-list");
+  if (!LIVE) { box.innerHTML = `<li class="empty">구글 시트와 연결되면 책 목록이 여기에 모여요.</li>`; return; }
+  try {
+    const r = await SheetAPI.readBooks();
+    if (!r.ok) throw new Error(r.error);
+    const list = r.books || [];
+    $("#rb-count").textContent = list.length ? `지금까지 ${list.length}권을 함께 읽었어요.` : "";
+    box.innerHTML = list.length
+      ? list.map((b) => `<li class="read-item">
+          <div class="read-main"><strong class="read-title">${esc(b.title)}</strong>${readBookLine(b) ? `<span class="read-sub">${readBookLine(b)}</span>` : ""}</div>
+          ${b.readMonth ? `<span class="read-month">${esc(readMonthText(b.readMonth))}</span>` : ""}
+        </li>`).join("")
+      : `<li class="empty">아직 등록된 책이 없어요. 함께 읽은 첫 책을 등록해 주세요 📚</li>`;
+  } catch (e) {
+    box.innerHTML = `<li class="empty">책 목록을 불러오지 못했어요. 잠시 뒤 새로고침해 주세요.</li>`;
+  }
+}
+
+function initReadBookForm() {
+  const form = $("#rb-form"), open = $("#rb-open"), msg = $("#rb-msg");
+  if (!LIVE) { open.classList.add("hidden"); return; }
+  const show = (on) => {
+    form.classList.toggle("hidden", !on);
+    open.setAttribute("aria-expanded", String(on));
+    if (on) $("#rb-title").focus();
+  };
+  const say = (t) => { msg.textContent = t; msg.classList.toggle("hidden", !t); };
+  open.addEventListener("click", () => show(form.classList.contains("hidden")));
+  $("#rb-cancel").addEventListener("click", () => { form.reset(); say(""); show(false); });
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const btn = $("#rb-submit");
+    btn.disabled = true;
+    say("등록하는 중이에요…");
+    try {
+      const r = await SheetAPI.addReadBook({
+        title: $("#rb-title").value.trim(), author: $("#rb-author").value.trim(),
+        publisher: $("#rb-publisher").value.trim(), readMonth: $("#rb-month").value.trim(),
+        by: $("#rb-by").value.trim(), website: $("#rb-website").value
+      });
+      if (!r.ok) throw new Error(r.error);
+      const by = $("#rb-by").value;
+      form.reset();
+      $("#rb-by").value = by; // 여러 권 등록할 때 이름은 남겨 두기
+      say("등록했어요. 고맙습니다! 다른 책도 이어서 등록할 수 있어요.");
+      $("#rb-title").focus();
+      await loadReadBooks();
+    } catch (err) {
+      say("등록하지 못했어요: " + err.message);
+    } finally {
+      btn.disabled = false;
+    }
+  });
+}
+
+// 관리 페이지: 읽은 책 목록, 고치기, 지우기
+let ADMIN_READ = {};
+
+async function loadAdminReadBooks() {
+  const box = $("#tab-readbooks");
+  if (!box || !LIVE) return;
+  box.innerHTML = `<p class="empty">불러오는 중…</p>`;
+  try {
+    const r = await SheetAPI.call("listReadBooks");
+    if (!r.ok) { box.innerHTML = `<p class="empty">불러오지 못했습니다: ${esc(r.error)}</p>`; return; }
+    const list = (r.books || []).filter((b) => b.status === "공개");
+    ADMIN_READ = Object.fromEntries(list.map((b) => [String(b.id), b]));
+    box.innerHTML = list.length
+      ? list.map((b) => `<div class="card" style="margin-bottom:12px" id="ar-${esc(b.id)}">
+          <h3 style="margin:0">${esc(b.title)}</h3>
+          <div style="color:var(--muted);font-size:14px">${readBookLine(b) || "지은이·출판사 없음"}${b.readMonth ? ` · ${esc(readMonthText(b.readMonth))}` : ""}${b.by ? ` · 등록 ${esc(b.by)}` : ""}</div>
+          <div class="actions"><button class="btn small" onclick="adminEditReadBook('${esc(b.id)}')">수정</button><button class="btn small ghost" onclick="deleteReadBook('${esc(b.id)}')">삭제</button></div>
+        </div>`).join("")
+      : `<p class="empty">아직 등록된 책이 없습니다.</p>`;
+  } catch (e) { box.innerHTML = `<p class="empty">불러오지 못했습니다. 잠시 뒤 다시 열어 주세요.</p>`; }
+}
+
+function adminEditReadBook(id) {
+  const b = ADMIN_READ[id], card = document.getElementById("ar-" + id);
+  if (!b || !card || card.querySelector(".story-edit")) return;
+  const f = document.createElement("form");
+  f.className = "inquiry-form story-edit";
+  f.innerHTML = `
+    <label>책 제목</label><input type="text" name="title" maxlength="80" required>
+    <label>지은이</label><input type="text" name="author" maxlength="60">
+    <label>출판사</label><input type="text" name="publisher" maxlength="40">
+    <label>읽은 달</label><input type="month" name="readMonth" placeholder="예: 2026-11">
+    <div class="actions"><button class="btn small" type="submit">저장</button><button class="btn small ghost" type="button" data-cancel>취소</button></div>`;
+  const fld = (n) => f.querySelector(`[name="${n}"]`);
+  ["title", "author", "publisher", "readMonth"].forEach((k) => (fld(k).value = b[k] || ""));
+  card.appendChild(f);
+  f.querySelector("[data-cancel]").addEventListener("click", () => f.remove());
+  f.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const payload = { id };
+    ["title", "author", "publisher", "readMonth"].forEach((k) => (payload[k] = fld(k).value.trim()));
+    const r = await SheetAPI.call("editReadBook", payload);
+    if (!r.ok) { notice("저장하지 못했습니다: " + r.error); return; }
+    notice("책 정보를 고쳤습니다. 읽은 책 페이지에도 바로 반영돼요.");
+    loadAdminReadBooks();
+  });
+}
+
+async function deleteReadBook(id) {
+  if (!confirm("이 책을 목록에서 지울까요? 시트에는 '삭제'로 남아요.")) return;
+  const r = await SheetAPI.call("deleteReadBook", { id });
+  if (!r.ok) { notice("지우지 못했습니다: " + r.error); return; }
+  notice("책을 목록에서 지웠습니다.");
+  loadAdminReadBooks();
+}
+
 // 관리 페이지: 모임 사진 목록과 삭제
 async function loadAdminPhotos() {
   const box = $("#tab-photos");
@@ -706,6 +836,7 @@ async function enterAdmin() {
     loadMeetingForm();
     loadAdminStories();
     loadAdminPhotos();
+    loadAdminReadBooks();
   }
   $("#gate").classList.add("hidden");
   $("#console").classList.remove("hidden");
@@ -717,7 +848,7 @@ function initAdmin() {
   $("#enter").addEventListener("click", enterAdmin);
   $("#code").addEventListener("keydown", (e) => { if (e.key === "Enter") enterAdmin(); });
   const refresh = $("#refresh");
-  if (refresh) refresh.addEventListener("click", async () => { await loadItems(); renderAdmin(); loadAdminStories(); loadAdminPhotos(); notice("새로 불러왔습니다."); });
+  if (refresh) refresh.addEventListener("click", async () => { await loadItems(); renderAdmin(); loadAdminStories(); loadAdminPhotos(); loadAdminReadBooks(); notice("새로 불러왔습니다."); });
   const meetingForm = $("#meeting-form");
   if (meetingForm) meetingForm.addEventListener("submit", saveMeeting);
   const sheetUrl = window.APP_CONFIG && window.APP_CONFIG.SHEET_URL;
@@ -726,7 +857,7 @@ function initAdmin() {
   document.querySelectorAll(".tab").forEach((btn) =>
     btn.addEventListener("click", () => {
       document.querySelectorAll(".tab").forEach((b) => b.classList.toggle("active", b === btn));
-      ["proposals", "drafts", "threads", "records", "meeting", "stories", "photos"].forEach((t) =>
+      ["proposals", "drafts", "threads", "records", "meeting", "stories", "photos", "readbooks"].forEach((t) =>
         $(`#tab-${t}`).classList.toggle("hidden", t !== btn.dataset.tab)
       );
     })
@@ -754,4 +885,5 @@ function initGuide() {
 
 if (document.body.dataset.page === "public") { renderPublic(); initGuide(); }
 if (document.body.dataset.page === "gallery") renderGallery();
+if (document.body.dataset.page === "readbooks") renderReadBooks();
 if (document.body.dataset.page === "admin") initAdmin();

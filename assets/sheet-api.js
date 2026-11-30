@@ -51,6 +51,19 @@ const SheetAPI = {
     });
     return r.json();
   },
+  async readBooks() {
+    const r = await fetch(this.url() + "?action=readbooks");
+    return r.json();
+  },
+  // 누구나 등록하는 읽은 책이라 관리 비밀번호를 보내지 않음
+  async addReadBook(book) {
+    const r = await fetch(this.url(), {
+      method: "POST",
+      headers: { "Content-Type": "text/plain;charset=utf-8" },
+      body: JSON.stringify(Object.assign({ action: "addReadBook" }, book))
+    });
+    return r.json();
+  },
   // 올린 사람이 사진 비밀번호로 고치기 (관리 비밀번호는 보내지 않음)
   async editPhoto(photo) {
     const r = await fetch(this.url(), {

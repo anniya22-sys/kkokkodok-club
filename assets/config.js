@@ -4,6 +4,6 @@
 // SHEET_URL     : 관리 페이지 [구글 시트 열기] 버튼이 여는 내 시트 주소 (공유 권한이 있는 사람만 열림)
 window.APP_CONFIG = {
   SHEET_URL: "https://docs.google.com/spreadsheets/d/1efKaJPtQJgxWvMN6U-MXD_ft1VF3oYymA75WYopmPJ0/edit",
-  SHEET_API_URL: "https://script.google.com/macros/s/AKfycbwFbjy2LLWGLo68jZQJ-gPgYLMgO0Zceke-Y6utb6JH4GjG46vXuonyntPNQwXofF5Wzw/exec",
+  SHEET_API_URL: "https://script.google.com/macros/s/AKfycbxY6IN5zD-rAcDG1p-w5r0NSMyGE8Vuqsdfsg4NtrnuwbOVGieuWMYs9yMqGMCExq619g/exec",
   SITE_URL: "https://kkokkodok.netlify.app"
 };
